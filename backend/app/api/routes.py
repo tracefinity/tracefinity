@@ -170,6 +170,10 @@ def get_photo_station_store(user_id: str) -> PhotoStationStore:
         return _photo_station_store_cache[user_id]
 
 
+class _SessionDeleted(Exception):
+    """the session was deleted while a request for it was still running"""
+
+
 def _require_photo_stations_enabled():
     if not settings.photo_stations:
         raise HTTPException(status_code=404, detail="photo stations not found")
@@ -1225,6 +1229,11 @@ async def trace_tools(
     up = _user_path(user_id)
     mask_output_path = str(up / "processed" / f"{session_id}_mask.png")
 
+    def ensure_session_kept():
+        user_sessions.ensure_open()
+        if user_sessions.get(session_id) is None:
+            raise _SessionDeleted()
+
     tracer = _get_tracer(tracer_id)
     corrected_image_path = _abs(session.corrected_image_path)
     try:
@@ -1233,13 +1242,15 @@ async def trace_tools(
             api_key,
             mask_output_path,
             # abort the mask write (and the dir recreation it implies) if
-            # the user was deleted while the model call was in flight
-            before_mask_write=user_sessions.ensure_open,
+            # the user or the session was deleted while the model call was in flight
+            before_mask_write=ensure_session_kept,
             sheet_mm=PAPER_SIZES[session.paper_size] if session.paper_size else None,
             mm_per_px=session.scale_factor,
         )
     except StoreClosedError:
         raise
+    except _SessionDeleted:
+        raise HTTPException(status_code=404, detail="session not found")
     except TimeoutError:
         label = TRACER_LABELS.get(tracer_id, tracer_id)
         logging.warning("%s timed out", tracer_id)
@@ -1261,6 +1272,11 @@ async def trace_tools(
         raise HTTPException(status_code=500, detail=detail)
 
     polygons = await name_polygons(corrected_image_path, polygons)
+    # a deletion must stay deleted: saving now would bring the session back without its images
+    if user_sessions.get(session_id) is None:
+        if mask_path:
+            Path(mask_path).unlink(missing_ok=True)
+        raise HTTPException(status_code=404, detail="session not found")
     session.polygons = polygons
     session.mask_image_path = _rel(mask_path, up) if mask_path else None
     user_sessions.set(session_id, session)
