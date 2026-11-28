@@ -312,6 +312,8 @@ def _copy_station_image(user_id: str, source_path: str | Path | None, station_id
 
 MAX_STATION_DIMENSION_DELTA_PERCENT = 2.0
 STATION_DRIFT_WARNING_PERCENT = 1.5
+# corners this close to a station's count as the station's own
+STATION_CORNER_TOLERANCE_PX = 0.5
 
 
 def _image_dimensions(content: bytes) -> tuple[int, int]:
@@ -368,6 +370,25 @@ def _scaled_station_corners(station: PhotoStation, image_width: int, image_heigh
     return [Point(x=p.x * sx, y=p.y * sy) for p in station.corners]
 
 
+def _detected_sheet(session: Session) -> list[Point] | None:
+    """where detection found the sheet, which a station's corners are checked against."""
+    if session.detected_corners is not None or session.station_id is not None:
+        return session.detected_corners
+    # sessions saved before detection was kept apart only have their working corners
+    return session.corners
+
+
+def _holds_station_corners(session: Session, station: PhotoStation, corners: list[Point], paper_size: str) -> bool:
+    if paper_size != station.paper_size or len(corners) != len(station.corners):
+        return False
+    image_width, image_height = _session_image_dimensions(session)
+    scaled = _scaled_station_corners(station, image_width, image_height)
+    return all(
+        math.hypot(given.x - saved.x, given.y - saved.y) <= STATION_CORNER_TOLERANCE_PX
+        for given, saved in zip(corners, scaled)
+    )
+
+
 def _station_suggestion(station: PhotoStation, session: Session) -> PhotoStationSuggestion:
     image_width, image_height = _session_image_dimensions(session)
     width_delta = _dimension_delta_percent(station.image_width, image_width)
@@ -383,18 +404,19 @@ def _station_suggestion(station: PhotoStation, session: Session) -> PhotoStation
 
     max_corner_drift_px: float | None = None
     max_corner_drift_percent: float | None = None
-    if session.corners and len(session.corners) == 4:
+    sheet = _detected_sheet(session)
+    if sheet and len(sheet) == 4:
         scaled = _scaled_station_corners(station, image_width, image_height)
         deltas = [
             math.hypot(detected.x - saved.x, detected.y - saved.y)
-            for detected, saved in zip(session.corners, scaled)
+            for detected, saved in zip(sheet, scaled)
         ]
         max_corner_drift_px = max(deltas) if deltas else 0.0
         diagonal = math.hypot(image_width, image_height)
         max_corner_drift_percent = (max_corner_drift_px / diagonal * 100.0) if diagonal else 0.0
         if max_corner_drift_percent >= STATION_DRIFT_WARNING_PERCENT:
             warnings.append("Detected paper corners differ from this station.")
-    elif session.corners is None:
+    elif sheet is None:
         warnings.append("No paper was detected in this upload. Reused corners must be checked manually.")
 
     return PhotoStationSuggestion(
@@ -850,50 +872,52 @@ async def upload_image(
     image_width, image_height = _image_dimensions(content)
     image_path = up / "uploads" / f"{session_id}{ext}"
 
-    paper_size = None
-    applied_station_id = None
     if station:
         width_delta = _dimension_delta_percent(station.image_width, image_width)
         height_delta = _dimension_delta_percent(station.image_height, image_height)
         if max(width_delta, height_delta) > MAX_STATION_DIMENSION_DELTA_PERCENT:
             raise HTTPException(status_code=400, detail="photo station image size differs too much from this upload")
 
-        corner_points = _scaled_station_corners(station, image_width, image_height)
-        paper_size = station.paper_size
-        applied_station_id = station.id
-
     # the awaited read can outlive a concurrent account deletion; refuse
     # to write into the deleted user's tree
     user_sessions.ensure_open()
     image_path.write_bytes(content)
 
-    if station:
-        station.last_used_at = _now_iso()
-        get_photo_station_store(user_id).set(station.id, station)
-    else:
-        corners = image_processor.detect_paper_corners(str(image_path))
-        corner_points = [Point(x=c[0], y=c[1]) for c in corners] if corners else None
-
-    user_sessions.set(session_id, Session(
+    corners = image_processor.detect_paper_corners(str(image_path))
+    detected = [Point(x=c[0], y=c[1]) for c in corners] if corners else None
+    session = Session(
         id=session_id,
         created_at=_now_iso(),
         original_image_path=_rel(image_path, up),
         original_image_width=image_width,
         original_image_height=image_height,
         capture_crop=None if _is_full_capture_crop(applied_crop) else applied_crop,
-        corners=corner_points,
+        corners=detected,
+        detected_corners=detected,
         focal_length_35mm=focal_length,
-        paper_size=paper_size,
-    ))
+    )
+
+    station_suggestion = None
+    if station:
+        # compared while the session still holds the detected sheet, as reuse-corners does
+        station_suggestion = _station_suggestion(station, session)
+        session.corners = _scaled_station_corners(station, image_width, image_height)
+        session.paper_size = station.paper_size
+        session.station_id = station.id
+        station.last_used_at = _now_iso()
+        get_photo_station_store(user_id).set(station.id, station)
+
+    user_sessions.set(session_id, session)
 
     return UploadResponse(
         session_id=session_id,
         image_url=f"/storage/{user_id}/uploads/{session_id}{ext}",
-        detected_corners=corner_points,
+        detected_corners=session.corners,
         image_width=image_width,
         image_height=image_height,
-        corner_source="station" if applied_station_id else "detected" if corner_points else "none",
-        station_id=applied_station_id,
+        corner_source="station" if station else "detected" if detected else "none",
+        station_id=session.station_id,
+        station_suggestion=station_suggestion,
     )
 
 
@@ -941,6 +965,13 @@ async def set_corners(request: Request, session_id: str, req: CornersRequest, us
     if orig_path:
         Path(orig_path).unlink(missing_ok=True)
 
+    if created_station:
+        session.station_id = created_station.id
+    elif session.station_id:
+        applied = get_photo_station_store(user_id).get(session.station_id)
+        if not applied or not _holds_station_corners(session, applied, req.corners, req.paper_size):
+            session.station_id = None
+
     session.corrected_image_path = _rel(output_path, up)
     session.original_image_path = None
     session.corners = req.corners
@@ -972,6 +1003,8 @@ async def redetect_corners(request: Request, session_id: str, user_id: str = Dep
 
     corners = [Point(x=c[0], y=c[1]) for c in detected]
     session.corners = corners
+    session.detected_corners = corners
+    session.station_id = None
     user_sessions.set(session_id, session)
     return RedetectCornersResponse(corners=corners)
 
@@ -1098,6 +1131,7 @@ async def reuse_photo_station_corners(request: Request, session_id: str, req: Re
     reused_corners = _scaled_station_corners(station, image_width, image_height)
     session.corners = reused_corners
     session.paper_size = station.paper_size
+    session.station_id = station.id
     user_sessions.set(session_id, session)
 
     station.last_used_at = _now_iso()

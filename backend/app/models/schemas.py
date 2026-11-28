@@ -99,6 +99,8 @@ class UploadResponse(BaseModel):
     image_height: int | None = None
     corner_source: Literal["detected", "station", "none"] = "none"
     station_id: str | None = None
+    # how the applied station compares with the sheet detected in this upload
+    station_suggestion: "PhotoStationSuggestion | None" = None
 
 
 class CornersRequest(BaseModel):
@@ -283,6 +285,10 @@ class Session(BaseModel):
     corrected_image_path: str | None = None
     mask_image_path: str | None = None
     corners: list[Point] | None = None
+    # where detection last found the sheet; corners may since have come from a station
+    detected_corners: list[Point] | None = None
+    # the station whose saved corners and paper size the session holds
+    station_id: str | None = None
     paper_size: PaperSize | None = None
     scale_factor: float | None = None
     focal_length_35mm: float | None = None
