@@ -775,6 +775,7 @@ export default function TracePage() {
                       Photo Station
                     </h3>
                     <select
+                      aria-label="Photo station"
                       value={activePhotoStationId || ''}
                       onChange={(e) => handleStationSelect(e.target.value)}
                       disabled={processing || cornerOperationBusy || photoStationCount === 0}
@@ -827,10 +828,10 @@ export default function TracePage() {
                     )}
 
                     {stationNotice && (
-                      <p className={cn(
+                      <p role="status" className={cn(
                         "text-xs leading-snug",
                         stationNoticeTone === 'success'
-                          ? 'text-green-400'
+                          ? theme === 'dark' ? 'text-green-400' : 'text-green-700'
                           : theme === 'dark' ? 'text-amber-300' : 'text-amber-600',
                       )}>
                         {stationNotice}

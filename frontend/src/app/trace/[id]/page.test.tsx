@@ -368,3 +368,37 @@ describe('trace editor station list failures', () => {
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/trace?station=station-1&loop=1'))
   })
 })
+
+describe('trace editor station accessibility', () => {
+  beforeEach(() => {
+    mocks.listPhotoStations.mockResolvedValue([desk, bench])
+    mocks.listPhotoStationSuggestions.mockResolvedValue({
+      suggestions: [suggestion(desk), suggestion(bench)],
+      station_count: 2,
+    })
+  })
+
+  afterEach(() => {
+    document.documentElement.removeAttribute('data-theme')
+  })
+
+  it('names the station select and announces the station notice', async () => {
+    await renderCornersStep({ ...uploadedSession, station_id: 'station-1' })
+
+    expect(screen.getByRole('combobox', { name: 'Photo station' })).toBeTruthy()
+    const notice = await screen.findByRole('status')
+    expect(notice.textContent).toBe('Station reused.')
+  })
+
+  it.each([
+    ['light', 'text-green-700'],
+    ['dark', 'text-green-400'],
+  ])('colours the reuse notice for the %s theme', async (theme, colour) => {
+    document.documentElement.setAttribute('data-theme', theme)
+
+    await renderCornersStep({ ...uploadedSession, station_id: 'station-1' })
+
+    const notice = await screen.findByText('Station reused.')
+    expect(notice.className).toContain(colour)
+  })
+})

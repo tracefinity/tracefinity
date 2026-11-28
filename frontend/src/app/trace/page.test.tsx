@@ -256,6 +256,12 @@ describe('capture page availability', () => {
     await waitFor(() => expect(mocks.getUserMedia).toHaveBeenCalledTimes(1))
   })
 
+  it('names the station select', async () => {
+    render(<CapturePage />)
+
+    expect(await screen.findByRole('combobox', { name: 'Photo station' })).toBeTruthy()
+  })
+
   it('keeps the camera running when another station is picked', async () => {
     mocks.listPhotoStations.mockResolvedValue([deskStation, benchStation])
 

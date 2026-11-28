@@ -423,6 +423,7 @@ function CapturePageContent() {
                 Photo Station
               </h3>
               <select
+                aria-label="Photo station"
                 value={stationId || ''}
                 onChange={(e) => setSelectedStationId(e.target.value || null)}
                 disabled={uploading || stationsStatus !== 'ready'}
