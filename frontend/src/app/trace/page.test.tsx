@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   uploadImage: vi.fn(),
 }))
 
+// the real router is one object for the life of the app
 const router = { push: mocks.push, replace: mocks.replace }
 
 vi.mock('next/navigation', () => ({
@@ -28,7 +29,6 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/api', () => ({
   getAvailableKeys: mocks.getAvailableKeys,
-  getImageUrl: (path: string) => path,
   getPhotoStation: mocks.getPhotoStation,
   getSession: mocks.getSession,
   listPhotoStations: mocks.listPhotoStations,
@@ -40,6 +40,15 @@ vi.mock('@/lib/api', () => ({
 vi.mock('@/lib/tracerPreference', () => ({
   getPreferredTracerId: mocks.getPreferredTracerId,
 }))
+
+const stationsOn = {
+  google: true,
+  photo_stations: true,
+  tracers: [{ id: 'gemini', label: 'Gemini API' }],
+}
+
+const deskStation = { id: 'station-1', name: 'Desk station', capture_crop: null }
+const benchStation = { id: 'station-2', name: 'Bench station', capture_crop: null }
 
 function fakeMediaStream() {
   const stop = vi.fn()
@@ -62,45 +71,55 @@ function mockCanvas() {
   }) as unknown as CanvasRenderingContext2D)
 }
 
+function encodeFramesAtOnce() {
+  mockCanvas()
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => {
+    callback(new Blob(['image'], { type: 'image/jpeg' }))
+  })
+}
+
+async function readyButton(name: RegExp) {
+  const button = await screen.findByRole('button', { name })
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false))
+  mockReadyVideo()
+  return button
+}
+
+beforeEach(() => {
+  mocks.searchParams = new URLSearchParams()
+  mocks.getAvailableKeys.mockReset().mockResolvedValue(stationsOn)
+  mocks.getPhotoStation.mockReset().mockResolvedValue({ capture_crop: null })
+  mocks.getPreferredTracerId.mockReset().mockReturnValue(null)
+  mocks.getSession.mockReset()
+  mocks.getUserMedia.mockReset().mockImplementation(async () => fakeMediaStream().stream)
+  mocks.listPhotoStations.mockReset().mockResolvedValue([])
+  mocks.push.mockReset()
+  mocks.replace.mockReset()
+  mocks.setCorners.mockReset()
+  mocks.traceTools.mockReset()
+  mocks.uploadImage.mockReset()
+
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia: mocks.getUserMedia },
+  })
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }),
+  })
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+})
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
 describe('capture workflow races', () => {
-  beforeEach(() => {
-    mocks.searchParams = new URLSearchParams()
-    mocks.getAvailableKeys.mockReset().mockResolvedValue({
-      google: true,
-      photo_stations: true,
-      tracers: [{ id: 'gemini', label: 'Gemini API' }],
-    })
-    mocks.getPhotoStation.mockReset()
-    mocks.getPreferredTracerId.mockReset().mockReturnValue(null)
-    mocks.getSession.mockReset()
-    mocks.getUserMedia.mockReset()
-    mocks.listPhotoStations.mockReset().mockResolvedValue([])
-    mocks.push.mockReset()
-    mocks.replace.mockReset()
-    mocks.setCorners.mockReset()
-    mocks.traceTools.mockReset()
-    mocks.uploadImage.mockReset()
-
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: mocks.getUserMedia },
-    })
-    Object.defineProperty(window, 'matchMedia', {
-      configurable: true,
-      value: vi.fn().mockReturnValue({
-        matches: false,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      }),
-    })
-    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
-  })
-
-  afterEach(() => {
-    cleanup()
-    vi.restoreAllMocks()
-  })
-
   it('stops a camera stream that resolves after unmount', async () => {
     let resolveStream: (stream: MediaStream) => void = () => {}
     mocks.getUserMedia.mockReturnValue(new Promise<MediaStream>((resolve) => {
@@ -121,8 +140,6 @@ describe('capture workflow races', () => {
   })
 
   it('encodes and uploads only one frame for a double click', async () => {
-    const { stream } = fakeMediaStream()
-    mocks.getUserMedia.mockResolvedValue(stream)
     mocks.uploadImage.mockResolvedValue({
       session_id: 'session-1',
       corner_source: 'detected',
@@ -135,9 +152,7 @@ describe('capture workflow races', () => {
     })
 
     render(<CapturePage />)
-    const capture = await screen.findByRole('button', { name: /^Capture$/ })
-    await waitFor(() => expect((capture as HTMLButtonElement).disabled).toBe(false))
-    mockReadyVideo()
+    const capture = await readyButton(/^Capture$/)
 
     fireEvent.click(capture)
     fireEvent.click(capture)
@@ -155,14 +170,8 @@ describe('capture workflow races', () => {
 
   it('keeps the live camera available when Skip to Save fails', async () => {
     mocks.searchParams = new URLSearchParams('station=station-1&loop=1')
-    mocks.getAvailableKeys.mockResolvedValue({
-      google: true,
-      photo_stations: true,
-      tracers: [{ id: 'gemini', label: 'Gemini API' }],
-    })
     mocks.getPreferredTracerId.mockReturnValue('gemini')
-    mocks.listPhotoStations.mockResolvedValue([{ id: 'station-1', name: 'Desk station' }])
-    mocks.getPhotoStation.mockResolvedValue({ capture_crop: null })
+    mocks.listPhotoStations.mockResolvedValue([deskStation])
     mocks.uploadImage.mockResolvedValue({
       session_id: 'session-1',
       corner_source: 'station',
@@ -171,15 +180,10 @@ describe('capture workflow races', () => {
     mocks.getSession.mockRejectedValue(new Error('quick processing failed'))
     const { stop, stream } = fakeMediaStream()
     mocks.getUserMedia.mockResolvedValue(stream)
-    mockCanvas()
-    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => {
-      callback(new Blob(['image'], { type: 'image/jpeg' }))
-    })
+    encodeFramesAtOnce()
 
     render(<CapturePage />)
-    const skip = await screen.findByRole('button', { name: /^Skip to Save$/ })
-    await waitFor(() => expect((skip as HTMLButtonElement).disabled).toBe(false))
-    mockReadyVideo()
+    const skip = await readyButton(/^Skip to Save$/)
 
     fireEvent.click(skip)
 
@@ -190,38 +194,6 @@ describe('capture workflow races', () => {
 })
 
 describe('capture page availability', () => {
-  const stationsOn = { google: true, photo_stations: true, tracers: [{ id: 'gemini', label: 'Gemini API' }] }
-
-  beforeEach(() => {
-    mocks.searchParams = new URLSearchParams()
-    mocks.getAvailableKeys.mockReset()
-    mocks.getPhotoStation.mockReset()
-    mocks.getPreferredTracerId.mockReset().mockReturnValue(null)
-    mocks.getUserMedia.mockReset().mockResolvedValue(fakeMediaStream().stream)
-    mocks.listPhotoStations.mockReset().mockResolvedValue([])
-    mocks.push.mockReset()
-    mocks.replace.mockReset()
-
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: mocks.getUserMedia },
-    })
-    Object.defineProperty(window, 'matchMedia', {
-      configurable: true,
-      value: vi.fn().mockReturnValue({
-        matches: false,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      }),
-    })
-    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
-  })
-
-  afterEach(() => {
-    cleanup()
-    vi.restoreAllMocks()
-  })
-
   it('returns to the dashboard without opening the camera when photo stations are off', async () => {
     mocks.getAvailableKeys.mockResolvedValue({ ...stationsOn, photo_stations: false })
 
@@ -265,12 +237,7 @@ describe('capture page availability', () => {
   })
 
   it('keeps the camera running when another station is picked', async () => {
-    mocks.getAvailableKeys.mockResolvedValue(stationsOn)
-    mocks.listPhotoStations.mockResolvedValue([
-      { id: 'station-1', name: 'Desk station', capture_crop: null },
-      { id: 'station-2', name: 'Bench station', capture_crop: null },
-    ])
-    mocks.getPhotoStation.mockResolvedValue({ capture_crop: null })
+    mocks.listPhotoStations.mockResolvedValue([deskStation, benchStation])
 
     render(<CapturePage />)
     const select = await screen.findByRole('combobox')
@@ -283,5 +250,42 @@ describe('capture page availability', () => {
     })
 
     expect(mocks.getUserMedia).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('capture page station list', () => {
+  beforeEach(() => {
+    mocks.searchParams = new URLSearchParams('station=station-1&loop=1')
+    mocks.getPreferredTracerId.mockReturnValue('gemini')
+    mocks.uploadImage.mockResolvedValue({ session_id: 'session-1', corner_source: 'detected', station_id: null })
+    encodeFramesAtOnce()
+  })
+
+  it('says when the station list cannot be loaded and keeps the station from the address', async () => {
+    mocks.listPhotoStations.mockRejectedValue(new Error('network down'))
+
+    render(<CapturePage />)
+    const capture = await readyButton(/^Capture$/)
+
+    await screen.findByText(/Photo stations could not be loaded\./)
+    expect(screen.getByRole('button', { name: /^Skip to Save$/ })).toBeTruthy()
+
+    fireEvent.click(capture)
+
+    await waitFor(() => expect(mocks.uploadImage).toHaveBeenCalledTimes(1))
+    expect(mocks.uploadImage.mock.calls[0][1]).toBe('station-1')
+  })
+
+  it('loads the station list again on retry', async () => {
+    mocks.listPhotoStations.mockRejectedValueOnce(new Error('network down')).mockResolvedValue([deskStation])
+
+    render(<CapturePage />)
+    await screen.findByText(/Photo stations could not be loaded\./)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    await screen.findByRole('option', { name: 'Desk station' })
+    expect(screen.queryByText(/Photo stations could not be loaded\./)).toBeNull()
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('station-1')
   })
 })

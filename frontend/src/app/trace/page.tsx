@@ -48,7 +48,7 @@ function CapturePageContent() {
   const [selectedStationId, setSelectedStationId] = useState<string | null>(stationParam)
   const [stations, setStations] = useState<PhotoStation[]>([])
   const [availability, setAvailability] = useState<'checking' | 'on' | 'failed'>('checking')
-  const [loadingStations, setLoadingStations] = useState(false)
+  const [stationsStatus, setStationsStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [captureArea, setCaptureArea] = useState<CaptureCrop | null>(null)
   const [fullCaptureAreaOverride, setFullCaptureAreaOverride] = useState(false)
   const [editingCaptureArea, setEditingCaptureArea] = useState(false)
@@ -136,17 +136,15 @@ function CapturePageContent() {
   }, [stationParam])
 
   const loadStations = useCallback(async () => {
-    setLoadingStations(true)
+    setStationsStatus('loading')
     try {
       const items = await listPhotoStations()
-      if (mountedRef.current) setStations(items)
+      if (!mountedRef.current) return
+      setStations(items)
+      setStationsStatus('ready')
     } catch {
-      if (mountedRef.current) {
-        setStations([])
-        setSelectedStationId(null)
-      }
-    } finally {
-      if (mountedRef.current) setLoadingStations(false)
+      // the selected station is kept: its id is enough for the server to apply it
+      if (mountedRef.current) setStationsStatus('failed')
     }
   }, [])
 
@@ -173,8 +171,10 @@ function CapturePageContent() {
     void checkAvailability()
   }, [checkAvailability])
 
+  const stationId = selectedStationId
+
   useEffect(() => {
-    if (!selectedStationId) {
+    if (!stationId) {
       setCaptureArea(null)
       setFullCaptureAreaOverride(false)
       setEditingCaptureArea(false)
@@ -182,7 +182,7 @@ function CapturePageContent() {
     }
 
     let cancelled = false
-    getPhotoStation(selectedStationId)
+    getPhotoStation(stationId)
       .then((station) => {
         if (cancelled) return
         setCaptureArea(station.capture_crop)
@@ -193,7 +193,7 @@ function CapturePageContent() {
       })
 
     return () => { cancelled = true }
-  }, [selectedStationId])
+  }, [stationId])
 
   useEffect(() => {
     if (stream) return
@@ -243,7 +243,7 @@ function CapturePageContent() {
     if (availability === 'on') void startCamera()
   }, [availability, startCamera])
 
-  const canSkipToSave = fromSaveAndNewLoop && Boolean(selectedStationId && preferredTracer)
+  const canSkipToSave = fromSaveAndNewLoop && Boolean(stationId && preferredTracer)
 
   function traceParams(stationId: string | null, skipToSave = false) {
     const params = new URLSearchParams({ capture: '1' })
@@ -292,8 +292,8 @@ function CapturePageContent() {
         : fullCaptureAreaOverride
           ? { x: 0, y: 0, width: 1, height: 1 }
           : null
-      const result = await uploadImage(file, selectedStationId, uploadCaptureArea)
-      const appliedStationId = result.station_id || selectedStationId
+      const result = await uploadImage(file, stationId, uploadCaptureArea)
+      const appliedStationId = result.station_id || stationId
       if (skipToSave) {
         if (!appliedStationId || result.corner_source !== 'station') {
           throw new Error('The selected station could not be reused for this photo.')
@@ -429,21 +429,39 @@ function CapturePageContent() {
                 Photo Station
               </h3>
               <select
-                value={selectedStationId || ''}
+                value={stationId || ''}
                 onChange={(e) => setSelectedStationId(e.target.value || null)}
-                disabled={uploading || loadingStations}
+                disabled={uploading || stationsStatus !== 'ready'}
                 className="w-full h-9 px-2 rounded-[8px] bg-elevated border border-border-subtle text-sm text-text-primary focus:outline-none focus:border-accent"
               >
                 <option value="">
-                  {loadingStations ? 'Loading stations...' : 'No station'}
+                  {stationsStatus === 'loading' ? 'Loading stations...' : 'No station'}
                 </option>
-                {stations.map((station) => (
+                {stationsStatus === 'failed' && stationId && (
+                  <option value={stationId}>Station from this link</option>
+                )}
+                {stationsStatus !== 'failed' && stations.map((station) => (
                   <option key={station.id} value={station.id}>
                     {station.name}
                   </option>
                 ))}
               </select>
-              {selectedStationId && (
+              {stationsStatus === 'failed' && (
+                <div role="alert" className="mt-2 space-y-2">
+                  <Alert variant="warning">
+                    Photo stations could not be loaded.
+                    {stationId ? ' Captures still use the station from this link.' : ''}
+                  </Alert>
+                  <button
+                    type="button"
+                    onClick={loadStations}
+                    className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+              {stationId && stationsStatus !== 'failed' && (
                 <p className="mt-1.5 text-[11px] text-text-muted">
                   Saved corners and capture area will be reused.
                 </p>
