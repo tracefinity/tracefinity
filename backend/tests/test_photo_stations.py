@@ -747,6 +747,30 @@ def test_reuse_station_measures_drift_from_the_detected_sheet_and_records_the_st
     assert session.station_id == "fits"
 
 
+def test_reuse_station_keeps_an_older_session_compared_with_what_was_detected(tmp_path, monkeypatch):
+    client = _api_client(tmp_path, monkeypatch)
+    session_store, _, _ = routes.get_stores("default")
+    station_store = routes.get_photo_station_store("default")
+    station_store.set("applied", _square_station("applied"))
+    station_store.set("fits", _square_station("fits", corners=MOVED_SHEET))
+    # uploaded before detection was kept apart: its corners are what was detected
+    session_store.set("session-1", Session(
+        id="session-1",
+        original_image_path="default/uploads/session-1.jpg",
+        original_image_width=100,
+        original_image_height=100,
+        corners=_points(MOVED_SHEET),
+    ))
+
+    reuse = client.post("/api/sessions/session-1/reuse-corners", json={"station_id": "applied"})
+    suggestions = client.get("/api/sessions/session-1/station-suggestions")
+
+    assert reuse.status_code == 200
+    by_id = {s["station"]["id"]: s for s in suggestions.json()["suggestions"]}
+    assert by_id["applied"]["warnings"] == ["Detected paper corners differ from this station."]
+    assert by_id["fits"]["warnings"] == []
+
+
 def test_reuse_station_requires_original_upload(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     session_store, _, _ = routes.get_stores("default")

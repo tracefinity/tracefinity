@@ -1179,6 +1179,9 @@ async def reuse_photo_station_corners(request: Request, session_id: str, req: Re
 
     image_width, image_height = _session_image_dimensions(session)
     reused_corners = _scaled_station_corners(station, image_width, image_height)
+    if session.detected_corners is None and session.station_id is None:
+        # a session from before detection was kept apart: its corners are what was detected
+        session.detected_corners = session.corners
     session.corners = reused_corners
     session.paper_size = station.paper_size
     session.station_id = station.id
