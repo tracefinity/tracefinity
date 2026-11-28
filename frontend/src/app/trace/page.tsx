@@ -158,7 +158,9 @@ function CapturePageContent() {
         router.replace('/')
         return
       }
-      setPreferredTracer(fromSaveAndNewLoop ? getPreferredTracerId(keys.tracers || []) : null)
+      const remembered = fromSaveAndNewLoop ? getPreferredTracerId(keys.tracers || []) : null
+      // gemini without a server key wants one typed into the editor, which Skip to Save never opens
+      setPreferredTracer(remembered === 'gemini' && !keys.google ? null : remembered)
       setAvailability('on')
       void loadStations()
     } catch {

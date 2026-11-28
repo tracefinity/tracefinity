@@ -407,6 +407,17 @@ describe('Skip to Save', () => {
     encodeFramesAtOnce()
   })
 
+  it('is not offered when the remembered tracer needs a key typed into the editor', async () => {
+    // gemini is listed, but the server has no key of its own for it
+    mocks.getAvailableKeys.mockResolvedValue({ ...stationsOn, google: false })
+
+    render(<CapturePage />)
+    await readyButton(/^Capture$/)
+    await screen.findByRole('option', { name: 'Desk station' })
+
+    expect(screen.queryByRole('button', { name: /^Skip to Save$/ })).toBeNull()
+  })
+
   it('corrects, traces and opens Save when the station fits the frame', async () => {
     mocks.uploadImage.mockResolvedValue(stationUpload())
 
