@@ -6,7 +6,7 @@ import { Camera, Crop, Loader2, SkipForward, Upload } from 'lucide-react'
 import { Alert } from '@/components/Alert'
 import { CaptureAreaOverlay } from '@/components/CaptureAreaOverlay'
 import { StepBar } from '@/components/StepBar'
-import { getAvailableKeys, getImageUrl, getPhotoStation, getSession, listPhotoStations, setCorners, traceTools, uploadImage } from '@/lib/api'
+import { getAvailableKeys, getPhotoStation, getSession, listPhotoStations, setCorners, traceTools, uploadImage } from '@/lib/api'
 import { getPreferredTracerId } from '@/lib/tracerPreference'
 import type { CaptureCrop, PhotoStation } from '@/types'
 
@@ -34,9 +34,7 @@ function CaptureFallback() {
 function CapturePageContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const existingSessionId = searchParams.get('session')
   const stationParam = searchParams.get('station')
-  const stationApplied = searchParams.get('stationApplied') === '1'
   const fromSaveAndNewLoop = searchParams.get('loop') === '1'
   const fileInputRef = useRef<HTMLInputElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -55,11 +53,9 @@ function CapturePageContent() {
   const [fullCaptureAreaOverride, setFullCaptureAreaOverride] = useState(false)
   const [editingCaptureArea, setEditingCaptureArea] = useState(false)
   const [stream, setStream] = useState<MediaStream | null>(null)
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [mediaSize, setMediaSize] = useState({ width: 0, height: 0 })
   const [fittedSize, setFittedSize] = useState({ width: 0, height: 0 })
   const [starting, setStarting] = useState(false)
-  const [loadingPreview, setLoadingPreview] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [quickProcessing, setQuickProcessing] = useState(false)
   const [quickStatus, setQuickStatus] = useState<string | null>(null)
@@ -109,7 +105,6 @@ function CapturePageContent() {
       }
 
       streamRef.current?.getTracks().forEach((track) => track.stop())
-      setPreviewUrl(null)
       setMediaSize({ width: 0, height: 0 })
       setFittedSize({ width: 0, height: 0 })
       streamRef.current = nextStream
@@ -144,7 +139,6 @@ function CapturePageContent() {
     if (previousStationIdRef.current === selectedStationId) return
     previousStationIdRef.current = selectedStationId
 
-    setPreviewUrl(null)
     setMediaSize({ width: 0, height: 0 })
     setFittedSize({ width: 0, height: 0 })
     startCamera()
@@ -222,10 +216,10 @@ function CapturePageContent() {
   }, [fromSaveAndNewLoop])
 
   useEffect(() => {
-    if (stream || previewUrl) return
+    if (stream) return
     setMediaSize({ width: 0, height: 0 })
     setFittedSize({ width: 0, height: 0 })
-  }, [stream, previewUrl])
+  }, [stream])
 
   useEffect(() => {
     function updateSize() {
@@ -266,46 +260,12 @@ function CapturePageContent() {
   }
 
   useEffect(() => {
-    if (existingSessionId) return
     void startCamera()
-  }, [existingSessionId, startCamera])
+  }, [startCamera])
 
-  useEffect(() => {
-    if (!existingSessionId) {
-      setPreviewUrl(null)
-      return
-    }
-
-    let cancelled = false
-    setLoadingPreview(true)
-    setError(null)
-
-    getSession(existingSessionId)
-      .then((session) => {
-        if (cancelled) return
-        const imagePath = session.original_image_path
-          ? `/storage/${session.original_image_path}`
-          : session.corrected_image_path
-            ? `/storage/${session.corrected_image_path}`
-            : null
-        setPreviewUrl(imagePath ? getImageUrl(imagePath) : null)
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load previous capture.')
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingPreview(false)
-      })
-
-    return () => { cancelled = true }
-  }, [existingSessionId])
-
-  const usingExistingCapture = Boolean(existingSessionId && previewUrl && !stream)
-  const selectedStationIsAppliedToExistingCapture = stationApplied && selectedStationId === stationParam
   const canSkipToSave = photoStationsEnabled
     && fromSaveAndNewLoop
     && Boolean(selectedStationId && preferredTracer)
-    && (!usingExistingCapture || selectedStationIsAppliedToExistingCapture)
 
   function traceParams(stationId: string | null, skipToSave = false) {
     const params = new URLSearchParams({ capture: '1' })
@@ -382,26 +342,6 @@ function CapturePageContent() {
     }
   }
 
-  async function skipExistingSessionToSave() {
-    if (!existingSessionId || !selectedStationId) return
-    if (!stationApplied || selectedStationId !== stationParam) {
-      setError('The selected station was not applied to this photo. Capture a new photo or choose the applied station.')
-      return
-    }
-    setUploading(true)
-    setQuickProcessing(true)
-    setError(null)
-    try {
-      await processSessionToSave(existingSessionId, selectedStationId)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'failed to skip to save')
-    } finally {
-      setUploading(false)
-      setQuickProcessing(false)
-      setQuickStatus(null)
-    }
-  }
-
   async function captureFrame(skipToSave = false) {
     if (captureInFlightRef.current) return
     captureInFlightRef.current = true
@@ -460,7 +400,7 @@ function CapturePageContent() {
                   className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center gap-1.5"
                 >
                   {starting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
-                  {stream ? 'Restart camera' : previewUrl ? 'Recapture' : 'Start camera'}
+                  {stream ? 'Restart camera' : 'Start camera'}
                 </button>
                 <button
                   type="button"
@@ -531,7 +471,7 @@ function CapturePageContent() {
                     <button
                       type="button"
                       onClick={beginCaptureAreaEdit}
-                      disabled={uploading || (!stream && !previewUrl)}
+                      disabled={uploading || !stream}
                       className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center gap-1.5"
                     >
                       <Crop className="w-4 h-4" />
@@ -563,42 +503,23 @@ function CapturePageContent() {
             {canSkipToSave && (
               <button
                 type="button"
-                onClick={() => usingExistingCapture ? skipExistingSessionToSave() : captureFrame(true)}
-                disabled={uploading || (usingExistingCapture ? false : !stream)}
+                onClick={() => captureFrame(true)}
+                disabled={uploading || !stream}
                 className="btn-primary w-full py-2 text-sm inline-flex items-center justify-center gap-1.5"
               >
                 {quickProcessing || uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <SkipForward className="w-4 h-4" />}
                 {quickProcessing ? quickStatus || 'Processing...' : uploading ? 'Preparing...' : 'Skip to Save'}
               </button>
             )}
-            {previewUrl && existingSessionId && !stream ? (
-              <button
-                type="button"
-                onClick={() => {
-                  const params = new URLSearchParams({ capture: '1' })
-                  if (photoStationsEnabled && selectedStationId) {
-                    params.set('station', selectedStationId)
-                    if (stationApplied && selectedStationId === stationParam) params.set('stationApplied', '1')
-                  }
-                  if (fromSaveAndNewLoop) params.set('loop', '1')
-                  router.push(`/trace/${existingSessionId}?${params.toString()}`)
-                }}
-                disabled={uploading}
-                className={`${canSkipToSave ? 'btn-secondary' : 'btn-primary'} w-full py-2 text-sm inline-flex items-center justify-center gap-1.5`}
-              >
-                Continue to Corners
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => captureFrame()}
-                disabled={!stream || uploading}
-                className={`${canSkipToSave ? 'btn-secondary' : 'btn-primary'} w-full py-2 text-sm inline-flex items-center justify-center gap-1.5`}
-              >
-                {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
-                {uploading ? 'Uploading...' : 'Capture'}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => captureFrame()}
+              disabled={!stream || uploading}
+              className={`${canSkipToSave ? 'btn-secondary' : 'btn-primary'} w-full py-2 text-sm inline-flex items-center justify-center gap-1.5`}
+            >
+              {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
+              {uploading ? 'Uploading...' : 'Capture'}
+            </button>
           </div>
         </div>
 
@@ -627,23 +548,6 @@ function CapturePageContent() {
                   }}
                   className="w-full h-full"
                 />
-              ) : previewUrl ? (
-                <img
-                  src={previewUrl}
-                  alt="Previous capture"
-                  onLoad={(e) => {
-                    setMediaSize({
-                      width: e.currentTarget.naturalWidth,
-                      height: e.currentTarget.naturalHeight,
-                    })
-                  }}
-                  className="w-full h-full"
-                />
-              ) : loadingPreview ? (
-                <div className="text-center px-6">
-                  <Loader2 className="w-6 h-6 mx-auto mb-4 animate-spin text-text-secondary" />
-                  <p className="text-sm font-semibold text-text-primary">Loading capture...</p>
-                </div>
               ) : (
                 <div className="text-center px-6">
                   <div className="w-14 h-14 mx-auto mb-4 rounded-full bg-elevated flex items-center justify-center">
@@ -653,7 +557,7 @@ function CapturePageContent() {
                   <p className="mt-1 text-xs text-text-muted">Start the camera or upload a photo to continue.</p>
                 </div>
               )}
-              {captureArea && (stream || previewUrl) && (
+              {captureArea && stream && (
                 <CaptureAreaOverlay
                   area={captureArea}
                   editing={editingCaptureArea}
