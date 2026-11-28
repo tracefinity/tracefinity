@@ -4,7 +4,7 @@
 # Run as host user: docker run -p 3000:3000 -v ./data:/app/storage --user "$(id -u):$(id -g)" tracefinity
 # NAS (Unraid/TrueNAS): docker run -p 3000:3000 -e PUID=99 -e PGID=100 -v ./data:/app/storage tracefinity
 
-FROM node:20-slim AS frontend-build
+FROM node:24-slim AS frontend-build
 
 RUN corepack enable pnpm
 
@@ -28,13 +28,15 @@ RUN apt-get update && \
     libsm6 \
     libxext6 \
     libxrender1 \
-    nodejs \
     nginx \
     supervisor \
     git \
     gosu \
     && (apt-get install -y --no-install-recommends libglib2.0-0t64 2>/dev/null || apt-get install -y --no-install-recommends libglib2.0-0) \
     && rm -rf /var/lib/apt/lists/*
+
+# serve the frontend with the node that built it; debian's nodejs is end of life
+COPY --from=frontend-build /usr/local/bin/node /usr/local/bin/node
 
 WORKDIR /app
 
