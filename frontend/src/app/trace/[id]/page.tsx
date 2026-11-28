@@ -239,6 +239,15 @@ function usePhotoStations({
     }
   }, [enabled, finishCornerOperation, paperSize, refreshStationSuggestions, sessionId, setError, setLocalCorners, setSession, startCornerOperation])
 
+  // corners or a paper size set by hand are no longer the station's, so it must not carry on to the next capture
+  const detachStation = useCallback(() => {
+    if (!activePhotoStationId) return
+    setActivePhotoStationId(null)
+    sessionNoticeShownRef.current = true
+    setStationNoticeTone('warning')
+    setStationNotice('Changed by hand, so the station no longer applies. Save Station keeps this setup.')
+  }, [activePhotoStationId])
+
   const registerCreatedStation = useCallback((station: PhotoStation) => {
     setActivePhotoStationId(station.id)
     setPhotoStations((current) => [station, ...current.filter((item) => item.id !== station.id)])
@@ -264,6 +273,7 @@ function usePhotoStations({
   return {
     activePhotoStationId,
     cornerOperationBusy,
+    detachStation,
     finishCornerOperation,
     handleRedetectCorners,
     handleStationSelect,
@@ -337,6 +347,7 @@ export default function TracePage() {
   const {
     activePhotoStationId,
     cornerOperationBusy,
+    detachStation,
     finishCornerOperation,
     handleRedetectCorners,
     handleStationSelect,
@@ -445,6 +456,20 @@ export default function TracePage() {
   const markPolygonsDirty = useCallback(() => {
     polygonsDirtyRef.current = true
   }, [])
+
+  const handleCornersEdited = useCallback((next: Point[]) => {
+    setLocalCorners(next)
+    // the editor also reports a handle that was pressed and released in place
+    const moved = next.length !== corners.length
+      || next.some((point, i) => point.x !== corners[i].x || point.y !== corners[i].y)
+    if (moved) detachStation()
+  }, [corners, detachStation])
+
+  function handlePaperSizePicked(size: PaperSize) {
+    if (size === paperSize) return
+    setPaperSize(size)
+    detachStation()
+  }
 
   async function handleCornersSubmit() {
     if (corners.length !== 4 || !startCornerOperation()) return
@@ -717,7 +742,7 @@ export default function TracePage() {
                   {PAPER_SIZE_OPTIONS.map((option) => (
                     <button
                       key={option.value}
-                      onClick={() => setPaperSize(option.value)}
+                      onClick={() => handlePaperSizePicked(option.value)}
                       className={`h-7 px-2 rounded text-xs font-medium whitespace-nowrap ${
                         paperSize === option.value
                           ? 'bg-surface text-text-primary shadow-sm'
@@ -1167,7 +1192,7 @@ export default function TracePage() {
           <PaperCornerEditor
             imageUrl={imageUrl}
             corners={corners}
-            onCornersChange={setLocalCorners}
+            onCornersChange={handleCornersEdited}
           />
         )}
 

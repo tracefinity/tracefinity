@@ -8,9 +8,12 @@ const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   listPhotoStations: vi.fn(),
   listPhotoStationSuggestions: vi.fn(),
+  movedCorners: [{ x: 10, y: 10 }, { x: 90, y: 10 }, { x: 93, y: 90 }, { x: 10, y: 90 }],
   push: vi.fn(),
   saveToolsFromSession: vi.fn(),
   searchParams: new URLSearchParams(),
+  setCorners: vi.fn(),
+  traceTools: vi.fn(),
   updatePolygons: vi.fn(),
 }))
 
@@ -32,15 +35,28 @@ vi.mock('@/lib/api', () => ({
   redetectCorners: vi.fn(),
   reusePhotoStationCorners: vi.fn(),
   saveToolsFromSession: mocks.saveToolsFromSession,
-  setCorners: vi.fn(),
+  setCorners: mocks.setCorners,
   traceFromMask: vi.fn(),
-  traceTools: vi.fn(),
+  traceTools: mocks.traceTools,
   updatePolygons: mocks.updatePolygons,
   updateSession: vi.fn(),
 }))
 
-// the editors draw on the photo; these tests only read the controls around them
-vi.mock('@/components/PaperCornerEditor', () => ({ PaperCornerEditor: () => null }))
+// the editors draw on the photo; these tests only read the controls around them.
+// the corner editor reports a finished drag, which is all the page hears of one
+vi.mock('@/components/PaperCornerEditor', () => ({
+  PaperCornerEditor: ({ corners, onCornersChange }: {
+    corners: { x: number; y: number }[]
+    onCornersChange: (corners: { x: number; y: number }[]) => void
+  }) => (
+    <>
+      <button type="button" onClick={() => onCornersChange(mocks.movedCorners)}>drag a corner</button>
+      <button type="button" onClick={() => onCornersChange(corners.map((corner) => ({ ...corner })))}>
+        press a corner
+      </button>
+    </>
+  ),
+}))
 vi.mock('@/components/PolygonEditor', () => ({ PolygonEditor: () => null }))
 
 // jsdom has no matchMedia; useTheme needs it during init
@@ -148,6 +164,13 @@ beforeEach(() => {
   mocks.listPhotoStationSuggestions.mockReset().mockResolvedValue({ suggestions: [], station_count: 0 })
   mocks.push.mockReset()
   mocks.saveToolsFromSession.mockReset().mockResolvedValue({})
+  mocks.setCorners.mockReset().mockResolvedValue({
+    corrected_image_url: '/storage/default/processed/session-1.jpg',
+    scale_factor: 1,
+    warnings: [],
+    station: null,
+  })
+  mocks.traceTools.mockReset().mockResolvedValue({ polygons: tracedSession.polygons, mask_url: null })
   mocks.updatePolygons.mockReset().mockResolvedValue({})
 })
 
@@ -226,5 +249,71 @@ describe('trace editor applied station', () => {
     fireEvent.click(saveAndNew)
 
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/trace?station=station-1&loop=1'))
+  })
+})
+
+describe('trace editor corners changed by hand', () => {
+  beforeEach(() => {
+    mocks.listPhotoStations.mockResolvedValue([desk, bench])
+    mocks.listPhotoStationSuggestions.mockResolvedValue({
+      suggestions: [suggestion(desk), suggestion(bench)],
+      station_count: 2,
+    })
+  })
+
+  async function renderOnDeskStation() {
+    const select = await renderCornersStep({ ...uploadedSession, station_id: 'station-1' })
+    await waitFor(() => expect(select.value).toBe('station-1'))
+    return select
+  }
+
+  async function continueThenSaveAndNew() {
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'All' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save and New' }))
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledTimes(1))
+    return mocks.push.mock.calls[0][0]
+  }
+
+  it('lets go of the station and says so when a corner is moved', async () => {
+    const select = await renderOnDeskStation()
+
+    fireEvent.click(screen.getByRole('button', { name: 'drag a corner' }))
+
+    await waitFor(() => expect(select.value).toBe(''))
+    expect(screen.getByText(/the station no longer applies/)).toBeTruthy()
+    expect(screen.queryByText('Station reused.')).toBeNull()
+  })
+
+  it('keeps the station when a handle is pressed without being moved', async () => {
+    const select = await renderOnDeskStation()
+
+    fireEvent.click(screen.getByRole('button', { name: 'press a corner' }))
+
+    expect(select.value).toBe('station-1')
+    expect(screen.queryByText(/the station no longer applies/)).toBeNull()
+  })
+
+  it('lets go of the station when another paper size is picked', async () => {
+    const select = await renderOnDeskStation()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Letter' }))
+
+    await waitFor(() => expect(select.value).toBe(''))
+    expect(screen.getByText(/the station no longer applies/)).toBeTruthy()
+  })
+
+  it('returns to capture without the station once its corners were changed', async () => {
+    await renderOnDeskStation()
+    fireEvent.click(screen.getByRole('button', { name: 'drag a corner' }))
+
+    expect(await continueThenSaveAndNew()).toBe('/trace')
+    expect(mocks.setCorners).toHaveBeenCalledWith('session-1', mocks.movedCorners, 'a4', null)
+  })
+
+  it('returns to capture with the station when its corners were left alone', async () => {
+    await renderOnDeskStation()
+
+    expect(await continueThenSaveAndNew()).toBe('/trace?station=station-1&loop=1')
   })
 })
