@@ -48,6 +48,30 @@ const stationsOn = {
 const deskStation = { id: 'station-1', name: 'Desk station', capture_crop: null }
 const benchStation = { id: 'station-2', name: 'Bench station', capture_crop: null }
 
+const stationCorners = [{ x: 10, y: 10 }, { x: 90, y: 10 }, { x: 90, y: 90 }, { x: 10, y: 90 }]
+
+// what /api/upload answers for a capture with the desk station
+function stationUpload(warnings: string[] = []) {
+  return {
+    session_id: 'session-1',
+    image_url: '/storage/default/uploads/session-1.jpg',
+    detected_corners: stationCorners,
+    image_width: 100,
+    image_height: 100,
+    corner_source: 'station',
+    station_id: 'station-1',
+    station_suggestion: {
+      station: deskStation,
+      match_status: 'exact',
+      width_delta_percent: 0,
+      height_delta_percent: 0,
+      max_corner_drift_px: warnings.length ? 28.28 : 0,
+      max_corner_drift_percent: warnings.length ? 20 : 0,
+      warnings,
+    },
+  }
+}
+
 function fakeMediaStream() {
   const stop = vi.fn()
   const stream = {
@@ -169,11 +193,7 @@ describe('capture workflow races', () => {
     mocks.searchParams = new URLSearchParams('station=station-1&loop=1')
     mocks.getPreferredTracerId.mockReturnValue('gemini')
     mocks.listPhotoStations.mockResolvedValue([deskStation])
-    mocks.uploadImage.mockResolvedValue({
-      session_id: 'session-1',
-      corner_source: 'station',
-      station_id: 'station-1',
-    })
+    mocks.uploadImage.mockResolvedValue(stationUpload())
     mocks.getSession.mockRejectedValue(new Error('quick processing failed'))
     const { stop, stream } = fakeMediaStream()
     mocks.getUserMedia.mockResolvedValue(stream)
@@ -364,5 +384,55 @@ describe('capture area', () => {
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'station-2' } })
 
     expect(await captureOnce()).toEqual({ stationId: 'station-2', area: null })
+  })
+})
+
+describe('Skip to Save', () => {
+  beforeEach(() => {
+    mocks.searchParams = new URLSearchParams('station=station-1&loop=1')
+    mocks.getPreferredTracerId.mockReturnValue('gemini')
+    mocks.listPhotoStations.mockResolvedValue([deskStation])
+    mocks.getSession.mockResolvedValue({
+      id: 'session-1',
+      corrected_image_path: null,
+      corners: stationCorners,
+      paper_size: 'a4',
+      polygons: null,
+    })
+    mocks.setCorners.mockResolvedValue({ corrected_image_url: '/storage/x.jpg', scale_factor: 1, warnings: [], station: null })
+    mocks.traceTools.mockResolvedValue({ polygons: [{ id: 'polygon-1' }], mask_url: null })
+    encodeFramesAtOnce()
+  })
+
+  it('corrects, traces and opens Save when the station fits the frame', async () => {
+    mocks.uploadImage.mockResolvedValue(stationUpload())
+
+    render(<CapturePage />)
+    fireEvent.click(await readyButton(/^Skip to Save$/))
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/trace/session-1?capture=1&loop=1&skipToSave=1'))
+    expect(mocks.setCorners).toHaveBeenCalledWith('session-1', stationCorners, 'a4')
+    expect(mocks.traceTools).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens Corners instead when the server warns that the station does not fit', async () => {
+    mocks.uploadImage.mockResolvedValue(stationUpload(['Detected paper corners differ from this station.']))
+
+    render(<CapturePage />)
+    fireEvent.click(await readyButton(/^Skip to Save$/))
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/trace/session-1?capture=1&loop=1'))
+    expect(mocks.setCorners).not.toHaveBeenCalled()
+    expect(mocks.traceTools).not.toHaveBeenCalled()
+  })
+
+  it('opens Corners instead when the upload carries no check of the station', async () => {
+    mocks.uploadImage.mockResolvedValue({ ...stationUpload(), station_suggestion: null })
+
+    render(<CapturePage />)
+    fireEvent.click(await readyButton(/^Skip to Save$/))
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/trace/session-1?capture=1&loop=1'))
+    expect(mocks.setCorners).not.toHaveBeenCalled()
   })
 })

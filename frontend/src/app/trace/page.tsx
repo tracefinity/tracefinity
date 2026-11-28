@@ -272,11 +272,9 @@ function CapturePageContent() {
       // with a station the server applies the station's own area
       const drawnArea = !stationId && captureArea && !isFullCaptureArea(captureArea) ? captureArea : null
       const result = await uploadImage(file, stationId, drawnArea)
-      const appliedStationId = result.station_id || stationId
-      if (skipToSave) {
-        if (!appliedStationId || result.corner_source !== 'station') {
-          throw new Error('The selected station could not be reused for this photo.')
-        }
+      // skipping Corners is only safe when the server found the sheet where the station expects it
+      const stationFits = result.corner_source === 'station' && result.station_suggestion?.warnings.length === 0
+      if (skipToSave && stationFits) {
         await processSessionToSave(result.session_id)
         return
       }
