@@ -539,6 +539,23 @@ def test_upload_with_station_warns_when_no_sheet_is_found(tmp_path, monkeypatch)
     assert session.station_id == "station-1"
 
 
+def test_upload_with_station_leaves_no_file_when_detection_fails(tmp_path, monkeypatch):
+    client = _api_client(tmp_path, monkeypatch)
+    routes.get_photo_station_store("default").set("station-1", _square_station())
+
+    def fail(*_args):
+        raise RuntimeError("detector crashed")
+
+    monkeypatch.setattr(routes.image_processor, "detect_paper_corners", fail)
+
+    with pytest.raises(RuntimeError, match="detector crashed"):
+        _upload_with_station(client)
+
+    session_store, _, _ = routes.get_stores("default")
+    assert session_store.all() == {}
+    assert list((tmp_path / "default" / "uploads").iterdir()) == []
+
+
 def test_upload_without_station_keeps_the_detected_sheet_and_no_station(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     monkeypatch.setattr(routes.image_processor, "detect_paper_corners", lambda *_: MOVED_SHEET)

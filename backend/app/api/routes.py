@@ -895,31 +895,36 @@ async def upload_image(
     user_sessions.ensure_open()
     image_path.write_bytes(content)
 
-    corners = image_processor.detect_paper_corners(str(image_path))
-    detected = [Point(x=c[0], y=c[1]) for c in corners] if corners else None
-    session = Session(
-        id=session_id,
-        created_at=_now_iso(),
-        original_image_path=_rel(image_path, up),
-        original_image_width=image_width,
-        original_image_height=image_height,
-        capture_crop=None if _is_full_capture_crop(applied_crop) else applied_crop,
-        corners=detected,
-        detected_corners=detected,
-        focal_length_35mm=focal_length,
-    )
+    try:
+        corners = image_processor.detect_paper_corners(str(image_path))
+        detected = [Point(x=c[0], y=c[1]) for c in corners] if corners else None
+        session = Session(
+            id=session_id,
+            created_at=_now_iso(),
+            original_image_path=_rel(image_path, up),
+            original_image_width=image_width,
+            original_image_height=image_height,
+            capture_crop=None if _is_full_capture_crop(applied_crop) else applied_crop,
+            corners=detected,
+            detected_corners=detected,
+            focal_length_35mm=focal_length,
+        )
 
-    station_suggestion = None
-    if station:
-        # compared while the session still holds the detected sheet, as reuse-corners does
-        station_suggestion = _station_suggestion(station, session)
-        session.corners = _scaled_station_corners(station, image_width, image_height)
-        session.paper_size = station.paper_size
-        session.station_id = station.id
-        station.last_used_at = _now_iso()
-        get_photo_station_store(user_id).set(station.id, station)
+        station_suggestion = None
+        if station:
+            # compared while the session still holds the detected sheet, as reuse-corners does
+            station_suggestion = _station_suggestion(station, session)
+            session.corners = _scaled_station_corners(station, image_width, image_height)
+            session.paper_size = station.paper_size
+            session.station_id = station.id
+            station.last_used_at = _now_iso()
+            get_photo_station_store(user_id).set(station.id, station)
 
-    user_sessions.set(session_id, session)
+        user_sessions.set(session_id, session)
+    except Exception:
+        # no session points at the file yet, so nothing else would ever remove it
+        image_path.unlink(missing_ok=True)
+        raise
 
     return UploadResponse(
         session_id=session_id,
