@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CapturePage from './page'
 
 const mocks = vi.hoisted(() => ({
+  deleteSession: vi.fn(),
   getAvailableKeys: vi.fn(),
   getPreferredTracerId: vi.fn(),
   getSession: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 vi.mock('@/lib/api', () => ({
+  deleteSession: mocks.deleteSession,
   getAvailableKeys: mocks.getAvailableKeys,
   getSession: mocks.getSession,
   listPhotoStations: mocks.listPhotoStations,
@@ -109,6 +111,7 @@ async function readyButton(name: RegExp) {
 
 beforeEach(() => {
   mocks.searchParams = new URLSearchParams()
+  mocks.deleteSession.mockReset().mockResolvedValue(undefined)
   mocks.getAvailableKeys.mockReset().mockResolvedValue(stationsOn)
   mocks.getPreferredTracerId.mockReset().mockReturnValue(null)
   mocks.getSession.mockReset()
@@ -509,5 +512,94 @@ describe('Skip to Save', () => {
     })
 
     expect(mocks.push).not.toHaveBeenCalled()
+  })
+})
+
+describe('a capture nobody can get back to', () => {
+  beforeEach(() => {
+    mocks.searchParams = new URLSearchParams('station=station-1&loop=1')
+    mocks.getPreferredTracerId.mockReturnValue('gemini')
+    mocks.listPhotoStations.mockResolvedValue([deskStation])
+    mocks.uploadImage.mockResolvedValue(stationUpload())
+    mocks.getSession.mockResolvedValue({ id: 'session-1', corners: stationCorners, paper_size: 'a4', polygons: null })
+    mocks.setCorners.mockResolvedValue({ corrected_image_url: '/storage/x.jpg', scale_factor: 1, warnings: [], station: null })
+    mocks.traceTools.mockResolvedValue({ polygons: [{ id: 'polygon-1' }], mask_url: null })
+    encodeFramesAtOnce()
+  })
+
+  it('is deleted when Skip to Save fails', async () => {
+    mocks.setCorners.mockRejectedValue(new Error('correction failed'))
+
+    render(<CapturePage />)
+    fireEvent.click(await readyButton(/^Skip to Save$/))
+
+    await screen.findByText('correction failed')
+    expect(mocks.deleteSession).toHaveBeenCalledWith('session-1')
+  })
+
+  it('is deleted when the trace finds no tools', async () => {
+    mocks.traceTools.mockResolvedValue({ polygons: [], mask_url: null })
+
+    render(<CapturePage />)
+    fireEvent.click(await readyButton(/^Skip to Save$/))
+
+    await screen.findByText(/No tools were found/)
+    expect(mocks.deleteSession).toHaveBeenCalledWith('session-1')
+  })
+
+  it('is deleted when the page is left during Skip to Save', async () => {
+    let finishTrace = () => {}
+    mocks.traceTools.mockReturnValue(new Promise((resolve) => {
+      finishTrace = () => resolve({ polygons: [{ id: 'polygon-1' }], mask_url: null })
+    }))
+
+    const view = render(<CapturePage />)
+    fireEvent.click(await readyButton(/^Skip to Save$/))
+    await waitFor(() => expect(mocks.traceTools).toHaveBeenCalledTimes(1))
+    view.unmount()
+    await act(async () => {
+      finishTrace()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(mocks.deleteSession).toHaveBeenCalledWith('session-1')
+  })
+
+  it('is deleted when its upload finishes after the page is left', async () => {
+    let finishUpload = () => {}
+    mocks.uploadImage.mockReturnValue(new Promise((resolve) => {
+      finishUpload = () => resolve(stationUpload())
+    }))
+
+    const view = render(<CapturePage />)
+    fireEvent.click(await readyButton(/^Capture$/))
+    await waitFor(() => expect(mocks.uploadImage).toHaveBeenCalledTimes(1))
+    view.unmount()
+    await act(async () => {
+      finishUpload()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(mocks.deleteSession).toHaveBeenCalledWith('session-1')
+  })
+
+  it('still shows the failure when the capture cannot be deleted either', async () => {
+    mocks.setCorners.mockRejectedValue(new Error('correction failed'))
+    mocks.deleteSession.mockRejectedValue(new Error('offline'))
+
+    render(<CapturePage />)
+    fireEvent.click(await readyButton(/^Skip to Save$/))
+
+    expect(await screen.findByText('correction failed')).toBeTruthy()
+  })
+
+  it('is kept when it is handed to the editor', async () => {
+    render(<CapturePage />)
+    fireEvent.click(await readyButton(/^Skip to Save$/))
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/trace/session-1?capture=1&loop=1&skipToSave=1'))
+    expect(mocks.deleteSession).not.toHaveBeenCalled()
   })
 })

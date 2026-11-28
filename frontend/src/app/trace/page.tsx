@@ -6,7 +6,7 @@ import { Camera, Crop, Loader2, SkipForward, Upload } from 'lucide-react'
 import { Alert } from '@/components/Alert'
 import { CaptureAreaOverlay } from '@/components/CaptureAreaOverlay'
 import { StepBar } from '@/components/StepBar'
-import { getAvailableKeys, getSession, listPhotoStations, setCorners, traceTools, uploadImage } from '@/lib/api'
+import { deleteSession, getAvailableKeys, getSession, listPhotoStations, setCorners, traceTools, uploadImage } from '@/lib/api'
 import { getPreferredTracerId } from '@/lib/tracerPreference'
 import type { CaptureCrop, PhotoStation } from '@/types'
 
@@ -238,6 +238,11 @@ function CapturePageContent() {
     return `/trace/${sessionId}?${params.toString()}`
   }
 
+  // best effort: a capture nobody can get back to should not stay on the server
+  function discardSession(sessionId: string) {
+    deleteSession(sessionId).catch(() => {})
+  }
+
   // does what Corners and Trace would for a new capture; false when the page was left on the way
   async function correctAndTrace(sessionId: string): Promise<boolean> {
     if (!preferredTracer) throw new Error('Select a tracer before using Skip to Save.')
@@ -267,25 +272,35 @@ function CapturePageContent() {
     setQuickProcessing(skipToSave)
     setQuickStatus(skipToSave ? 'Uploading photo...' : null)
     setError(null)
+    let sessionId: string | null = null
     try {
       // with a station the server applies the station's own area
       const drawnArea = !stationId && captureArea && !isFullCaptureArea(captureArea) ? captureArea : null
       const result = await uploadImage(file, stationId, drawnArea)
+      sessionId = result.session_id
       // someone who has moved on must not be pulled back into the editor
-      if (!mountedRef.current) return
+      if (!mountedRef.current) {
+        discardSession(sessionId)
+        return
+      }
       // skipping Corners is only safe when the server found the sheet where the station expects it
       const stationFits = result.corner_source === 'station' && result.station_suggestion?.warnings.length === 0
       if (skipToSave && stationFits) {
-        if (!(await correctAndTrace(result.session_id))) return
+        if (!(await correctAndTrace(sessionId))) {
+          discardSession(sessionId)
+          return
+        }
         setQuickStatus('Opening Save...')
         stopCamera()
-        router.push(editorPath(result.session_id, true))
+        router.push(editorPath(sessionId, true))
         return
       }
 
       stopCamera()
-      router.push(editorPath(result.session_id))
+      router.push(editorPath(sessionId))
     } catch (err) {
+      // only Skip to Save fails after the upload, and nothing leads back to its capture
+      if (sessionId) discardSession(sessionId)
       if (mountedRef.current) setError(err instanceof Error ? err.message : 'upload failed')
     } finally {
       if (mountedRef.current) {
