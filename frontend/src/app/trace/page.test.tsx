@@ -6,7 +6,6 @@ import CapturePage from './page'
 
 const mocks = vi.hoisted(() => ({
   getAvailableKeys: vi.fn(),
-  getPhotoStation: vi.fn(),
   getPreferredTracerId: vi.fn(),
   getSession: vi.fn(),
   getUserMedia: vi.fn(),
@@ -29,7 +28,6 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/api', () => ({
   getAvailableKeys: mocks.getAvailableKeys,
-  getPhotoStation: mocks.getPhotoStation,
   getSession: mocks.getSession,
   listPhotoStations: mocks.listPhotoStations,
   setCorners: mocks.setCorners,
@@ -88,7 +86,6 @@ async function readyButton(name: RegExp) {
 beforeEach(() => {
   mocks.searchParams = new URLSearchParams()
   mocks.getAvailableKeys.mockReset().mockResolvedValue(stationsOn)
-  mocks.getPhotoStation.mockReset().mockResolvedValue({ capture_crop: null })
   mocks.getPreferredTracerId.mockReset().mockReturnValue(null)
   mocks.getSession.mockReset()
   mocks.getUserMedia.mockReset().mockImplementation(async () => fakeMediaStream().stream)
@@ -304,5 +301,68 @@ describe('capture page station list', () => {
 
     await waitFor(() => expect(mocks.uploadImage).toHaveBeenCalledTimes(1))
     expect(mocks.uploadImage.mock.calls[0][1]).toBeNull()
+  })
+})
+
+describe('capture area', () => {
+  const croppedStation = {
+    id: 'station-1',
+    name: 'Desk station',
+    capture_crop: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 },
+  }
+
+  beforeEach(() => {
+    mocks.uploadImage.mockResolvedValue({ session_id: 'session-1', corner_source: 'detected', station_id: null })
+    mocks.listPhotoStations.mockResolvedValue([croppedStation, benchStation])
+    encodeFramesAtOnce()
+  })
+
+  async function captureOnce() {
+    fireEvent.click(await readyButton(/^Capture$/))
+    await waitFor(() => expect(mocks.uploadImage).toHaveBeenCalledTimes(1))
+    const [, stationId, area] = mocks.uploadImage.mock.calls[0]
+    return { stationId, area }
+  }
+
+  it('shows the selected station area and leaves applying it to the server', async () => {
+    mocks.searchParams = new URLSearchParams('station=station-1')
+
+    render(<CapturePage />)
+    await screen.findByText('50% x 50%')
+
+    expect(await captureOnce()).toEqual({ stationId: 'station-1', area: null })
+  })
+
+  it('does not let the area be changed while a station is selected', async () => {
+    mocks.searchParams = new URLSearchParams('station=station-1')
+
+    render(<CapturePage />)
+    await readyButton(/^Capture$/)
+    await screen.findByText('50% x 50%')
+
+    expect((screen.getByRole('button', { name: /Edit area/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Full frame' })).toBeNull()
+  })
+
+  it('sends the area drawn when no station is selected', async () => {
+    render(<CapturePage />)
+    await readyButton(/^Capture$/)
+
+    fireEvent.click(screen.getByRole('button', { name: /Set area/ }))
+
+    expect(await captureOnce()).toEqual({
+      stationId: null,
+      area: { x: 0.05, y: 0.05, width: 0.9, height: 0.9 },
+    })
+  })
+
+  it('sends a newly picked station without the previous station area', async () => {
+    mocks.searchParams = new URLSearchParams('station=station-1')
+    render(<CapturePage />)
+    await screen.findByText('50% x 50%')
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'station-2' } })
+
+    expect(await captureOnce()).toEqual({ stationId: 'station-2', area: null })
   })
 })

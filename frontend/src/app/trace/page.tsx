@@ -6,7 +6,7 @@ import { Camera, Crop, Loader2, SkipForward, Upload } from 'lucide-react'
 import { Alert } from '@/components/Alert'
 import { CaptureAreaOverlay } from '@/components/CaptureAreaOverlay'
 import { StepBar } from '@/components/StepBar'
-import { getAvailableKeys, getPhotoStation, getSession, listPhotoStations, setCorners, traceTools, uploadImage } from '@/lib/api'
+import { getAvailableKeys, getSession, listPhotoStations, setCorners, traceTools, uploadImage } from '@/lib/api'
 import { getPreferredTracerId } from '@/lib/tracerPreference'
 import type { CaptureCrop, PhotoStation } from '@/types'
 
@@ -50,7 +50,6 @@ function CapturePageContent() {
   const [availability, setAvailability] = useState<'checking' | 'on' | 'failed'>('checking')
   const [stationsStatus, setStationsStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [captureArea, setCaptureArea] = useState<CaptureCrop | null>(null)
-  const [fullCaptureAreaOverride, setFullCaptureAreaOverride] = useState(false)
   const [editingCaptureArea, setEditingCaptureArea] = useState(false)
   const [stream, setStream] = useState<MediaStream | null>(null)
   const [mediaSize, setMediaSize] = useState({ width: 0, height: 0 })
@@ -177,27 +176,10 @@ function CapturePageContent() {
     && !stations.some((station) => station.id === selectedStationId)
   const stationId = stationGone ? null : selectedStationId
 
-  useEffect(() => {
-    if (!stationId) {
-      setCaptureArea(null)
-      setFullCaptureAreaOverride(false)
-      setEditingCaptureArea(false)
-      return
-    }
-
-    let cancelled = false
-    getPhotoStation(stationId)
-      .then((station) => {
-        if (cancelled) return
-        setCaptureArea(station.capture_crop)
-        setFullCaptureAreaOverride(false)
-      })
-      .catch(() => {
-        if (!cancelled) setCaptureArea(null)
-      })
-
-    return () => { cancelled = true }
-  }, [stationId])
+  // a station brings the area its corners were saved with; one drawn here applies only without a station
+  const selectedStation = stationId ? stations.find((station) => station.id === stationId) ?? null : null
+  const shownArea = stationId ? selectedStation?.capture_crop ?? null : captureArea
+  const editingArea = editingCaptureArea && !stationId
 
   useEffect(() => {
     if (stream) return
@@ -239,7 +221,6 @@ function CapturePageContent() {
 
   function beginCaptureAreaEdit() {
     setCaptureArea(current => current || { x: 0.05, y: 0.05, width: 0.9, height: 0.9 })
-    setFullCaptureAreaOverride(false)
     setEditingCaptureArea(true)
   }
 
@@ -291,12 +272,9 @@ function CapturePageContent() {
     setQuickStatus(skipToSave ? 'Uploading photo...' : null)
     setError(null)
     try {
-      const uploadCaptureArea = captureArea && !isFullCaptureArea(captureArea)
-        ? captureArea
-        : fullCaptureAreaOverride
-          ? { x: 0, y: 0, width: 1, height: 1 }
-          : null
-      const result = await uploadImage(file, stationId, uploadCaptureArea)
+      // with a station the server applies the station's own area
+      const drawnArea = !stationId && captureArea && !isFullCaptureArea(captureArea) ? captureArea : null
+      const result = await uploadImage(file, stationId, drawnArea)
       const appliedStationId = result.station_id || stationId
       if (skipToSave) {
         if (!appliedStationId || result.corner_source !== 'station') {
@@ -484,29 +462,34 @@ function CapturePageContent() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="text-text-secondary">
-                    {isFullCaptureArea(captureArea) ? 'Full frame' : editingCaptureArea ? 'Editing' : 'Cropped'}
+                    {stationId && !selectedStation
+                      ? 'From the station'
+                      : isFullCaptureArea(shownArea) ? 'Full frame' : editingArea ? 'Editing' : 'Cropped'}
                   </span>
-                  {captureArea && !isFullCaptureArea(captureArea) && (
+                  {shownArea && !isFullCaptureArea(shownArea) && (
                     <span className="text-text-muted">
-                      {Math.round(captureArea.width * 100)}% x {Math.round(captureArea.height * 100)}%
+                      {Math.round(shownArea.width * 100)}% x {Math.round(shownArea.height * 100)}%
                     </span>
                   )}
                 </div>
                 <button
                   type="button"
                   onClick={beginCaptureAreaEdit}
-                  disabled={uploading || !stream}
+                  disabled={uploading || !stream || Boolean(stationId)}
                   className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center gap-1.5"
                 >
                   <Crop className="w-4 h-4" />
-                  {captureArea ? 'Edit area' : 'Set area'}
+                  {shownArea ? 'Edit area' : 'Set area'}
                 </button>
-                {captureArea && (
+                {stationId ? (
+                  <p className="text-[11px] text-text-muted">
+                    The area belongs to the station. Pick No station to draw another.
+                  </p>
+                ) : captureArea && (
                   <button
                     type="button"
                     onClick={() => {
                       setCaptureArea(null)
-                      setFullCaptureAreaOverride(true)
                       setEditingCaptureArea(false)
                     }}
                     disabled={uploading}
@@ -579,10 +562,10 @@ function CapturePageContent() {
                   <p className="mt-1 text-xs text-text-muted">Start the camera or upload a photo to continue.</p>
                 </div>
               )}
-              {captureArea && stream && (
+              {shownArea && stream && (
                 <CaptureAreaOverlay
-                  area={captureArea}
-                  editing={editingCaptureArea}
+                  area={shownArea}
+                  editing={editingArea}
                   containerRef={mediaContainerRef}
                   onChange={setCaptureArea}
                 />
