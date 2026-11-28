@@ -51,6 +51,8 @@ STATION_CORNERS = [(10, 10), (90, 10), (90, 90), (10, 90)]
 MOVED_SHEET = [(18, 18), (98, 18), (98, 98), (18, 98)]
 # 3% smaller about its centre: each corner moves 1.70 px, 1.2% of the diagonal
 SHRUNK_SHEET = [(11.2, 11.2), (88.8, 11.2), (88.8, 88.8), (11.2, 88.8)]
+# corners dragged 5.66 px in from where detection puts the sheet, 4% of the diagonal
+HAND_CORRECTED = [(14, 14), (86, 14), (86, 86), (14, 86)]
 
 
 def _points(pairs):
@@ -521,6 +523,24 @@ def test_upload_with_station_warns_when_the_sheet_changes_size_without_moving_fa
     assert suggestion["max_corner_drift_percent"] == pytest.approx(1.2, abs=0.01)
     assert suggestion["max_side_change_percent"] == pytest.approx(3.0, abs=0.01)
     assert suggestion["warnings"] == ["Detected paper size differs from this station. The camera may have moved."]
+
+
+def test_upload_with_station_compares_with_the_sheet_the_station_was_saved_from(tmp_path, monkeypatch):
+    client = _api_client(tmp_path, monkeypatch)
+    routes.get_photo_station_store("default").set("station-1", _square_station(
+        corners=HAND_CORRECTED,
+        detected_corners=_points(STATION_CORNERS),
+    ))
+    monkeypatch.setattr(routes.image_processor, "detect_paper_corners", lambda *_: STATION_CORNERS)
+
+    resp = _upload_with_station(client)
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["station_suggestion"]["max_corner_drift_px"] == 0
+    assert data["station_suggestion"]["warnings"] == []
+    session_store, _, _ = routes.get_stores("default")
+    assert _pairs(session_store.get(data["session_id"]).corners) == HAND_CORRECTED
 
 
 def test_upload_with_station_has_no_warnings_when_the_sheet_is_where_it_was(tmp_path, monkeypatch):
@@ -1019,3 +1039,22 @@ def test_set_corners_attaches_the_station_it_saves(tmp_path, monkeypatch):
 
     assert resp.status_code == 200
     assert session_store.get("session-1").station_id == resp.json()["station"]["id"]
+
+
+def test_set_corners_saves_the_detected_sheet_with_the_station(tmp_path, monkeypatch):
+    client = _api_client(tmp_path, monkeypatch)
+    session_store, _, _ = routes.get_stores("default")
+    corrected = _session_on_station(
+        session_store,
+        tmp_path,
+        station_id=None,
+        detected_corners=_points(STATION_CORNERS),
+    )
+    monkeypatch.setattr(routes.image_processor, "apply_perspective_correction", lambda *_: (str(corrected), 1.0))
+
+    resp = _confirm_corners(client, HAND_CORRECTED, save_station_name="Bench")
+
+    assert resp.status_code == 200
+    station = routes.get_photo_station_store("default").get(resp.json()["station"]["id"])
+    assert _pairs(station.corners) == HAND_CORRECTED
+    assert _pairs(station.detected_corners) == STATION_CORNERS

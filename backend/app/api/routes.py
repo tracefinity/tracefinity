@@ -367,6 +367,7 @@ def _create_photo_station(
         capture_crop=session.capture_crop,
         paper_size=paper_size,
         corners=corners,
+        detected_corners=session.detected_corners,
         created_at=now,
         updated_at=now,
     )
@@ -380,10 +381,16 @@ def _dimension_delta_percent(station_value: int, session_value: int) -> float:
     return abs(session_value - station_value) / station_value * 100.0
 
 
-def _scaled_station_corners(station: PhotoStation, image_width: int, image_height: int) -> list[Point]:
+def _scale_from_station(
+    station: PhotoStation, points: list[Point], image_width: int, image_height: int
+) -> list[Point]:
     sx = image_width / station.image_width
     sy = image_height / station.image_height
-    return [Point(x=p.x * sx, y=p.y * sy) for p in station.corners]
+    return [Point(x=p.x * sx, y=p.y * sy) for p in points]
+
+
+def _scaled_station_corners(station: PhotoStation, image_width: int, image_height: int) -> list[Point]:
+    return _scale_from_station(station, station.corners, image_width, image_height)
 
 
 def _detected_sheet(session: Session) -> list[Point] | None:
@@ -434,17 +441,21 @@ def _station_suggestion(station: PhotoStation, session: Session) -> PhotoStation
     max_side_change_percent: float | None = None
     sheet = _detected_sheet(session)
     if sheet and len(sheet) == 4:
-        scaled = _scaled_station_corners(station, image_width, image_height)
+        # like is compared with like: the sheet as detected when the station was saved,
+        # where that is known. its corners may have been corrected by hand since
+        expected = _scale_from_station(
+            station, station.detected_corners or station.corners, image_width, image_height
+        )
         deltas = [
             math.hypot(detected.x - saved.x, detected.y - saved.y)
-            for detected, saved in zip(sheet, scaled)
+            for detected, saved in zip(sheet, expected)
         ]
         max_corner_drift_px = max(deltas) if deltas else 0.0
         diagonal = math.hypot(image_width, image_height)
         max_corner_drift_percent = (max_corner_drift_px / diagonal * 100.0) if diagonal else 0.0
         if max_corner_drift_percent >= STATION_DRIFT_WARNING_PERCENT:
             warnings.append("Detected paper corners differ from this station.")
-        max_side_change_percent = _max_side_change_percent(sheet, scaled)
+        max_side_change_percent = _max_side_change_percent(sheet, expected)
         if max_side_change_percent is not None and max_side_change_percent >= STATION_SIDE_WARNING_PERCENT:
             warnings.append("Detected paper size differs from this station. The camera may have moved.")
     elif sheet is None:
@@ -935,7 +946,6 @@ async def upload_image(
 
         station_suggestion = None
         if station:
-            # compared while the session still holds the detected sheet, as reuse-corners does
             station_suggestion = _station_suggestion(station, session)
             session.corners = _scaled_station_corners(station, image_width, image_height)
             session.paper_size = station.paper_size

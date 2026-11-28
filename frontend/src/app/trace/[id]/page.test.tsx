@@ -109,6 +109,7 @@ function station(id: string, name: string) {
     capture_crop: null,
     paper_size: 'a4',
     corners: stationCorners,
+    detected_corners: stationCorners,
     created_at: null,
     updated_at: null,
     last_used_at: null,

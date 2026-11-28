@@ -118,6 +118,7 @@ export interface PhotoStation {
   capture_crop: CaptureCrop | null
   paper_size: PaperSize
   corners: Point[]
+  detected_corners: Point[] | null
   created_at: string | null
   updated_at: string | null
   last_used_at: string | null

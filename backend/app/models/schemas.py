@@ -338,6 +338,9 @@ class PhotoStation(BaseModel):
     capture_crop: CaptureCrop | None = None
     paper_size: PaperSize
     corners: list[Point]
+    # where detection found the sheet in the photo the station was saved from;
+    # later captures are compared with this, since the corners may have been set by hand
+    detected_corners: list[Point] | None = None
     created_at: str | None = None
     updated_at: str | None = None
     last_used_at: str | None = None
