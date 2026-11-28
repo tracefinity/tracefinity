@@ -34,11 +34,13 @@ Storage scales with usage. Rough sizing:
 
 | What | Size |
 |-|-|
-| Docker image | ~2.5GB (includes model weights) |
-| Model weights (from-source, first run) | ~500MB downloaded |
+| Docker image | ~2.4GB on arm64, ~2.7GB on amd64 |
+| Model weights (first use) | ~500MB downloaded |
 | Per photo (corrected + masks) | ~2-5MB |
 | Per tool (JSON + SVG) | ~10-50KB |
 | Per bin (JSON + STL/3MF) | ~1-10MB |
+
+The image holds no model weights. They download when first needed into the container under `/app`, not the storage volume, so a recreated container downloads them again.
 
 A volume with 1GB free is plenty for a personal tool library of a few hundred tools and dozens of bins. Scale accordingly for shared instances.
 
