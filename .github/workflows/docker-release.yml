@@ -66,6 +66,9 @@ jobs:
           echo "image APP_VERSION='$got' expected '${GITHUB_REF_NAME#v}'"
           test "$got" = "${GITHUB_REF_NAME#v}"
 
+      - name: Smoke test entrypoint
+        run: docker run --rm --network none --entrypoint sh tracefinity-smoke /app/tests/test_entrypoint.sh
+
       - name: Smoke test buffered uploads
         run: |
           docker run --rm --network none tracefinity-smoke python /app/tests/test_nginx_uploads.py
