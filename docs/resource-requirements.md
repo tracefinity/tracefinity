@@ -90,15 +90,19 @@ resources:
 
 For BiRefNet Lite, request 8Gi with a limit of 10Gi. The 128Mi placeholder in early Helm values is not viable for any configuration.
 
-## Volume Permissions (Unraid / TrueNAS)
+## Volume Permissions
 
-The container runs as UID 1000 by default. On NAS platforms where the host volume is owned by a different user (e.g. `nobody:users` / 99:100 on Unraid), set `PUID` and `PGID` to match:
+The application runs as UID 1000 by default. Starting the container as root, with `--user 0:0` or `user: "0:0"`, does not change that: the entrypoint switches to `PUID`/`PGID` (default 1000:1000) before starting the application. Images before 0.5.1 ran the application as root in that case.
+
+On NAS platforms where the host volume is owned by a different user (e.g. `nobody:users` / 99:100 on Unraid), set `PUID` and `PGID` to match:
 
 ```bash
 docker run -p 3000:3000 -e PUID=99 -e PGID=100 -v /mnt/user/appdata/tracefinity:/app/storage ghcr.io/tracefinity/tracefinity
 ```
 
-When these variables are set, the entrypoint remaps the internal `tracefinity` user to the given UID/GID and chowns `/app/storage` before starting the application. When unset, behaviour is identical to previous releases (UID 1000:1000).
+The entrypoint remaps the internal `tracefinity` user to `PUID`/`PGID`, recursively changes the owner of `/app/storage` to match when it differs, and stops with an error if that user still cannot write to it.
+
+On Synology, shared-folder permissions decide who can write, not file ownership, so a container user without read/write permission on the shared folder is refused even when it owns the files. Set `PUID` to a DSM account and `PGID` to one of its groups, where the account or that group has read/write permission on the folder. The container carries only `PGID`, not the account's other groups, so permission that comes through another group (such as `administrators`) does not apply. Over SSH, `id <account>` prints the account's UID and groups.
 
 The `--user` flag still works for platforms that support it directly.
 
