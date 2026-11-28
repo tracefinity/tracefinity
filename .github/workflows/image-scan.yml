@@ -1,0 +1,256 @@
+name: Image Scan
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - docker-entrypoint.sh
+      - backend/requirements.txt
+      - frontend/package.json
+      - frontend/pnpm-lock.yaml
+      - frontend/next.config.js
+      - .github/workflows/image-scan.yml
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - docker-entrypoint.sh
+      - backend/requirements.txt
+      - frontend/package.json
+      - frontend/pnpm-lock.yaml
+      - frontend/next.config.js
+      - .github/workflows/image-scan.yml
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  built-image:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # os packages refresh per run as in a release, so os findings match
+      # what a release would ship. no cache-to: an amd64-only export would
+      # replace the multi-arch cache index that docker-dev.yml builds from
+      - name: Build image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: tracefinity-image-scan
+          build-args: |
+            OS_PACKAGES_REFRESH=${{ github.run_id }}-${{ github.run_attempt }}
+          cache-from: type=gha
+
+      - name: Date for the Trivy DB cache
+        id: date
+        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Trivy DB
+        id: trivy-db
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/trivy/db
+            .cache/trivy/java-db
+          key: trivy-db-${{ steps.date.outputs.date }}
+          restore-keys: trivy-db-
+
+      - name: Scan image to SARIF
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          cache: false
+          image-ref: tracefinity-image-scan
+          scanners: vuln
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          limit-severities-for-sarif: true
+          format: sarif
+          output: trivy-built-image.sarif
+          timeout: 15m
+
+      # saved before the gate so a failing run still caches the db
+      - name: Save Trivy DB
+        if: steps.trivy-db.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/trivy/db
+            .cache/trivy/java-db
+          key: trivy-db-${{ steps.date.outputs.date }}
+
+      # detailed mode leaves out the summary row for every clean package
+      - name: Scan image to a table
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: 'true'
+          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
+          TRIVY_TABLE_MODE: detailed
+        with:
+          skip-setup-trivy: true
+          cache: false
+          image-ref: tracefinity-image-scan
+          scanners: vuln
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          format: table
+          output: trivy-built-image.txt
+
+      - name: Add table to job summary
+        run: |
+          {
+            echo '## Built image (linux/amd64): HIGH and CRITICAL vulnerabilities'
+            if [ -s trivy-built-image.txt ]; then
+              echo '```text'
+              cat trivy-built-image.txt
+              echo '```'
+            else
+              echo 'None found.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload SARIF to code scanning
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          sarif_file: trivy-built-image.sarif
+          category: trivy-built-image
+
+      - name: Fail on fixable CRITICAL
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: 'true'
+          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
+          TRIVY_TABLE_MODE: detailed
+        with:
+          skip-setup-trivy: true
+          cache: false
+          image-ref: tracefinity-image-scan
+          scanners: vuln
+          vuln-type: os,library
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: 1
+
+  released-image:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}:latest
+      TRIVY_PLATFORM: linux/amd64
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Date for the Trivy DB cache
+        id: date
+        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Trivy DB
+        id: trivy-db
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/trivy/db
+            .cache/trivy/java-db
+          key: trivy-db-${{ steps.date.outputs.date }}
+          restore-keys: trivy-db-
+
+      - name: Scan image to SARIF
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          cache: false
+          image-ref: ${{ env.IMAGE }}
+          scanners: vuln
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          limit-severities-for-sarif: true
+          format: sarif
+          output: trivy-released-image.sarif
+          timeout: 15m
+
+      - name: Save Trivy DB
+        if: steps.trivy-db.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/trivy/db
+            .cache/trivy/java-db
+          key: trivy-db-${{ steps.date.outputs.date }}
+
+      - name: Scan image to a table
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: 'true'
+          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
+          TRIVY_TABLE_MODE: detailed
+        with:
+          skip-setup-trivy: true
+          cache: false
+          image-ref: ${{ env.IMAGE }}
+          scanners: vuln
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          format: table
+          output: trivy-released-image.txt
+
+      - name: Add table to job summary
+        run: |
+          {
+            echo "## Released image ($IMAGE, $TRIVY_PLATFORM): HIGH and CRITICAL vulnerabilities"
+            if [ -s trivy-released-image.txt ]; then
+              echo '```text'
+              cat trivy-released-image.txt
+              echo '```'
+            else
+              echo 'None found.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload SARIF to code scanning
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          sarif_file: trivy-released-image.sarif
+          category: trivy-released-image
+
+      - name: Fail on fixable CRITICAL
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: 'true'
+          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
+          TRIVY_TABLE_MODE: detailed
+        with:
+          skip-setup-trivy: true
+          cache: false
+          image-ref: ${{ env.IMAGE }}
+          scanners: vuln
+          vuln-type: os,library
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: 1
