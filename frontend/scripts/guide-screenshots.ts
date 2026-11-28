@@ -831,7 +831,7 @@ const shots: Shot[] = [
       await page.getByRole('button', { name: 'Continue', exact: true }).click()
       await page.getByRole('heading', { name: 'Select Tools' }).waitFor({ timeout: 300_000 })
       await page.getByText('tool 1', { exact: true }).click()
-      const hint = page.getByText(/selected\. Click to add or remove/)
+      const hint = page.getByText(/\d+ of \d+ selected\./)
       await hint.waitFor()
       await page.getByRole('button', { name: 'Edit tool 1' }).click()
       await page.keyboard.type('hacksaw')
