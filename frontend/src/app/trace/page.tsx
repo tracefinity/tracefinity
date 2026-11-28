@@ -466,11 +466,10 @@ function CapturePageContent() {
                   </button>
                 </div>
               )}
-              {stationGone && (
-                <div role="status" className="mt-2">
-                  <Alert variant="warning">The photo station in this link no longer exists.</Alert>
-                </div>
-              )}
+              {/* always mounted: a status region is only announced when its text changes */}
+              <div role="status" className={stationGone ? 'mt-2' : 'sr-only'}>
+                {stationGone && <Alert variant="warning">The photo station in this link no longer exists.</Alert>}
+              </div>
               {stationId && stationsStatus !== 'failed' && (
                 <p className="mt-1.5 text-[11px] text-text-muted">
                   Saved corners and capture area will be reused.

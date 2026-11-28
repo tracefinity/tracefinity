@@ -828,16 +828,16 @@ export default function TracePage() {
                       </p>
                     )}
 
-                    {stationNotice && (
-                      <p role="status" className={cn(
-                        "text-xs leading-snug",
-                        stationNoticeTone === 'success'
-                          ? theme === 'dark' ? 'text-green-400' : 'text-green-700'
-                          : theme === 'dark' ? 'text-amber-300' : 'text-amber-600',
-                      )}>
-                        {stationNotice}
-                      </p>
-                    )}
+                    {/* always mounted: a status region is only announced when its text changes */}
+                    <p role="status" className={cn(
+                      "text-xs leading-snug",
+                      !stationNotice && 'sr-only',
+                      stationNoticeTone === 'success'
+                        ? theme === 'dark' ? 'text-green-400' : 'text-green-700'
+                        : theme === 'dark' ? 'text-amber-300' : 'text-amber-600',
+                    )}>
+                      {stationNotice}
+                    </p>
 
                     <label className="min-h-11 flex items-center gap-2 text-xs text-text-secondary cursor-pointer">
                       <input

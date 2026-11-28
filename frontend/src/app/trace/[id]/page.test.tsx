@@ -392,8 +392,19 @@ describe('trace editor station accessibility', () => {
     await renderCornersStep({ ...uploadedSession, station_id: 'station-1' })
 
     expect(screen.getByRole('combobox', { name: 'Photo station' })).toBeTruthy()
-    const notice = await screen.findByRole('status')
-    expect(notice.textContent).toBe('Station reused.')
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Station reused.'))
+  })
+
+  it('changes the text of one status region, so a new notice is announced', async () => {
+    mocks.redetectCorners.mockResolvedValue({ corners: mocks.movedCorners })
+    await renderCornersStep({ ...uploadedSession, station_id: 'station-1' })
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Station reused.'))
+    const region = screen.getByRole('status')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Redetect Corners' }))
+
+    await waitFor(() => expect(region.textContent).toBe('Corners redetected.'))
+    expect(screen.getByRole('status')).toBe(region)
   })
 
   it.each([
