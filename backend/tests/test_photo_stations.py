@@ -47,7 +47,10 @@ def _image_bytes(size=(120, 160), fmt="PNG"):
 
 
 STATION_CORNERS = [(10, 10), (90, 10), (90, 90), (10, 90)]
-MOVED_SHEET = [(30, 30), (95, 30), (95, 95), (30, 95)]
+# the same 80 px sheet, 8 px across and down: 11.31 px, 8% of the 100 x 100 frame's diagonal
+MOVED_SHEET = [(18, 18), (98, 18), (98, 98), (18, 98)]
+# 3% smaller about its centre: each corner moves 1.70 px, 1.2% of the diagonal
+SHRUNK_SHEET = [(11.2, 11.2), (88.8, 11.2), (88.8, 88.8), (11.2, 88.8)]
 
 
 def _points(pairs):
@@ -497,13 +500,27 @@ def test_upload_with_station_warns_when_the_sheet_has_moved(tmp_path, monkeypatc
     assert resp.status_code == 200
     data = resp.json()
     assert data["corner_source"] == "station"
-    assert data["station_suggestion"]["max_corner_drift_px"] == pytest.approx(28.28, abs=0.01)
+    assert data["station_suggestion"]["max_corner_drift_px"] == pytest.approx(11.31, abs=0.01)
     assert data["station_suggestion"]["warnings"] == ["Detected paper corners differ from this station."]
     session_store, _, _ = routes.get_stores("default")
     session = session_store.get(data["session_id"])
     assert _pairs(session.corners) == STATION_CORNERS
     assert _pairs(session.detected_corners) == MOVED_SHEET
     assert session.station_id == "station-1"
+
+
+def test_upload_with_station_warns_when_the_sheet_changes_size_without_moving_far(tmp_path, monkeypatch):
+    client = _api_client(tmp_path, monkeypatch)
+    routes.get_photo_station_store("default").set("station-1", _square_station())
+    monkeypatch.setattr(routes.image_processor, "detect_paper_corners", lambda *_: SHRUNK_SHEET)
+
+    resp = _upload_with_station(client)
+
+    assert resp.status_code == 200
+    suggestion = resp.json()["station_suggestion"]
+    assert suggestion["max_corner_drift_percent"] == pytest.approx(1.2, abs=0.01)
+    assert suggestion["max_side_change_percent"] == pytest.approx(3.0, abs=0.01)
+    assert suggestion["warnings"] == ["Detected paper size differs from this station. The camera may have moved."]
 
 
 def test_upload_with_station_has_no_warnings_when_the_sheet_is_where_it_was(tmp_path, monkeypatch):

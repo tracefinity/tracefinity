@@ -132,6 +132,7 @@ export interface PhotoStationSuggestion {
   height_delta_percent: number
   max_corner_drift_px: number | null
   max_corner_drift_percent: number | null
+  max_side_change_percent: number | null
   warnings: string[]
 }
 

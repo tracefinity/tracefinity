@@ -255,6 +255,7 @@ function usePhotoStations({
       height_delta_percent: 0,
       max_corner_drift_px: 0,
       max_corner_drift_percent: 0,
+      max_side_change_percent: 0,
       warnings: [],
     }, ...current.filter((suggestion) => suggestion.station.id !== station.id)])
     setPhotoStationCount((count) => count + 1)

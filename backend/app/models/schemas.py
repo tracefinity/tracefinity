@@ -364,6 +364,8 @@ class PhotoStationSuggestion(BaseModel):
     height_delta_percent: float = 0.0
     max_corner_drift_px: float | None = None
     max_corner_drift_percent: float | None = None
+    # largest change in the length of a sheet side; position alone hides a change of scale
+    max_side_change_percent: float | None = None
     warnings: list[str] = []
 
 

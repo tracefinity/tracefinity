@@ -67,8 +67,9 @@ function stationUpload(warnings: string[] = []) {
       match_status: 'exact',
       width_delta_percent: 0,
       height_delta_percent: 0,
-      max_corner_drift_px: warnings.length ? 28.28 : 0,
-      max_corner_drift_percent: warnings.length ? 20 : 0,
+      max_corner_drift_px: warnings.length ? 11.31 : 0,
+      max_corner_drift_percent: warnings.length ? 8 : 0,
+      max_side_change_percent: 0,
       warnings,
     },
   }

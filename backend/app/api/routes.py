@@ -325,6 +325,9 @@ def _copy_station_image(user_id: str, source_path: str | Path | None, station_id
 
 MAX_STATION_DIMENSION_DELTA_PERCENT = 2.0
 STATION_DRIFT_WARNING_PERCENT = 1.5
+# a sheet side this much longer or shorter means the scale changed: the camera moved
+# nearer, further or zoomed. the drift limit alone lets a few percent of that through
+STATION_SIDE_WARNING_PERCENT = 1.0
 # corners this close to a station's count as the station's own
 STATION_CORNER_TOLERANCE_PX = 0.5
 
@@ -402,6 +405,17 @@ def _holds_station_corners(session: Session, station: PhotoStation, corners: lis
     )
 
 
+def _max_side_change_percent(sheet: list[Point], expected: list[Point]) -> float | None:
+    changes = []
+    for i in range(len(sheet)):
+        j = (i + 1) % len(sheet)
+        was = math.hypot(expected[j].x - expected[i].x, expected[j].y - expected[i].y)
+        now = math.hypot(sheet[j].x - sheet[i].x, sheet[j].y - sheet[i].y)
+        if was > 0:
+            changes.append(abs(now - was) / was * 100.0)
+    return max(changes) if changes else None
+
+
 def _station_suggestion(station: PhotoStation, session: Session) -> PhotoStationSuggestion:
     image_width, image_height = _session_image_dimensions(session)
     width_delta = _dimension_delta_percent(station.image_width, image_width)
@@ -417,6 +431,7 @@ def _station_suggestion(station: PhotoStation, session: Session) -> PhotoStation
 
     max_corner_drift_px: float | None = None
     max_corner_drift_percent: float | None = None
+    max_side_change_percent: float | None = None
     sheet = _detected_sheet(session)
     if sheet and len(sheet) == 4:
         scaled = _scaled_station_corners(station, image_width, image_height)
@@ -429,6 +444,9 @@ def _station_suggestion(station: PhotoStation, session: Session) -> PhotoStation
         max_corner_drift_percent = (max_corner_drift_px / diagonal * 100.0) if diagonal else 0.0
         if max_corner_drift_percent >= STATION_DRIFT_WARNING_PERCENT:
             warnings.append("Detected paper corners differ from this station.")
+        max_side_change_percent = _max_side_change_percent(sheet, scaled)
+        if max_side_change_percent is not None and max_side_change_percent >= STATION_SIDE_WARNING_PERCENT:
+            warnings.append("Detected paper size differs from this station. The camera may have moved.")
     elif sheet is None:
         warnings.append("No paper was detected in this upload. Reused corners must be checked manually.")
 
@@ -439,6 +457,7 @@ def _station_suggestion(station: PhotoStation, session: Session) -> PhotoStation
         height_delta_percent=round(height_delta, 3),
         max_corner_drift_px=round(max_corner_drift_px, 2) if max_corner_drift_px is not None else None,
         max_corner_drift_percent=round(max_corner_drift_percent, 3) if max_corner_drift_percent is not None else None,
+        max_side_change_percent=round(max_side_change_percent, 3) if max_side_change_percent is not None else None,
         warnings=warnings,
     )
 
