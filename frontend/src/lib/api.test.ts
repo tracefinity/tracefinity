@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
-  createPhotoStation,
   reusePhotoStationCorners,
   setCorners,
   uploadImage,
@@ -45,35 +44,6 @@ describe('api photo station requests', () => {
           corners,
           paper_size: 'letter',
           save_station_name: 'Bench station',
-        }),
-      }),
-    )
-  })
-
-  it('creates photo stations with paper size and corner data', async () => {
-    const corners: Point[] = [
-      { x: 10, y: 20 },
-      { x: 30, y: 20 },
-      { x: 30, y: 40 },
-      { x: 10, y: 40 },
-    ]
-
-    await createPhotoStation({
-      name: 'Assembly bench',
-      session_id: 'session-2',
-      paper_size: 'a3',
-      corners,
-    })
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:8000/api/photo-stations',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({
-          name: 'Assembly bench',
-          session_id: 'session-2',
-          paper_size: 'a3',
-          corners,
         }),
       }),
     )

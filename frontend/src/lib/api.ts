@@ -426,18 +426,6 @@ export async function listPhotoStationSuggestions(sessionId: string): Promise<Ph
   return fetchApi(`/api/sessions/${sessionId}/station-suggestions`)
 }
 
-export async function createPhotoStation(opts: {
-  name: string
-  session_id: string
-  paper_size?: PaperSize
-  corners?: Point[]
-}): Promise<PhotoStation> {
-  return fetchApi('/api/photo-stations', {
-    method: 'POST',
-    body: JSON.stringify(opts),
-  })
-}
-
 export async function updatePhotoStation(
   stationId: string,
   updates: {
