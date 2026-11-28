@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   uploadImage: vi.fn(),
 }))
 
-// the real router is one object for the life of the app
+// useRouter hands a component the same object for as long as it stays mounted
 const router = { push: mocks.push, replace: mocks.replace }
 
 vi.mock('next/navigation', () => ({
@@ -426,6 +426,18 @@ describe('capture area', () => {
       stationId: null,
       area: { x: 0.05, y: 0.05, width: 0.9, height: 0.9 },
     })
+  })
+
+  it('does not send an area drawn earlier once a station is picked', async () => {
+    render(<CapturePage />)
+    await readyButton(/^Capture$/)
+    fireEvent.click(screen.getByRole('button', { name: /Set area/ }))
+    await screen.findByText('90% x 90%')
+    await screen.findByRole('option', { name: 'Bench station' })
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'station-2' } })
+
+    expect(await captureOnce()).toEqual({ stationId: 'station-2', area: null })
   })
 
   it('sends a newly picked station without the previous station area', async () => {

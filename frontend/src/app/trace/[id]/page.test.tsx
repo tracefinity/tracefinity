@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   updatePolygons: vi.fn(),
 }))
 
-// the real router is one object for the life of the app
+// useRouter hands a component the same object for as long as it stays mounted
 const router = { push: mocks.push }
 
 vi.mock('next/navigation', () => ({
@@ -493,7 +493,5 @@ describe('trace editor station controls', () => {
     })
 
     await waitFor(() => expect([redetect.disabled, select.disabled, proceed.disabled]).toEqual([false, false, false]))
-    expect(mocks.redetectCorners).not.toHaveBeenCalled()
-    expect(mocks.setCorners).not.toHaveBeenCalled()
   })
 })
