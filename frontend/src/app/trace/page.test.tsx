@@ -44,7 +44,7 @@ vi.mock('@/lib/tracerPreference', () => ({
 const stationsOn = {
   google: true,
   photo_stations: true,
-  tracers: [{ id: 'gemini', label: 'Gemini API' }],
+  tracers: [{ id: 'gemini', label: 'Gemini API', needs_key: false }],
 }
 
 const deskStation = { id: 'station-1', name: 'Desk station', capture_crop: null }
@@ -457,8 +457,15 @@ describe('Skip to Save', () => {
   })
 
   it('is not offered when the remembered tracer needs a key typed into the editor', async () => {
-    // gemini is listed, but the server has no key of its own for it
-    mocks.getAvailableKeys.mockResolvedValue({ ...stationsOn, google: false })
+    // gemini is listed after a local tracer and the server has no key for it:
+    // "google" is still true, because the first tracer needs none
+    mocks.getAvailableKeys.mockResolvedValue({
+      ...stationsOn,
+      tracers: [
+        { id: 'isnet', label: 'IS-Net', needs_key: false },
+        { id: 'gemini', label: 'Gemini API', needs_key: true },
+      ],
+    })
 
     render(<CapturePage />)
     await readyButton(/^Capture$/)

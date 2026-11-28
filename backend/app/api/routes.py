@@ -1226,7 +1226,12 @@ async def get_available_keys(user_id: str = Depends(get_user_id)):
         "provider": tracer_kind(primary) if primary else None,
         "provider_label": TRACER_LABELS.get(primary, primary) if primary else None,
         "tracers": [
-            {"id": t, "label": TRACER_LABELS.get(t, t)}
+            {
+                "id": t,
+                "label": TRACER_LABELS.get(t, t),
+                # gemini without a server key only runs with one sent in the trace request
+                "needs_key": tracer_kind(t) == "gemini" and not has_cloud,
+            }
             for t in tracers
         ],
         "photo_stations": settings.photo_stations,

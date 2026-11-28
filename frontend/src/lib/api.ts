@@ -156,6 +156,8 @@ export async function setCorners(
 export interface TracerInfo {
   id: string
   label: string
+  // true when the server has no key for it, so one must be sent with the trace
+  needs_key: boolean
 }
 
 export async function redetectCorners(sessionId: string): Promise<RedetectCornersResponse> {
