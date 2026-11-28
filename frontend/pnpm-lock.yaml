@@ -36,7 +36,7 @@ importers:
         version: 0.474.0(react@19.0.0)
       next:
         specifier: ^16.4.5
-        version: 16.4.5(@babel/core@7.29.7)(@playwright/test@1.58.2)(@types/node@22.13.1)(react-dom@19.0.0(react@19.0.0))(react@19.0.0)
+        version: 16.4.5(@babel/core@7.29.7)(@playwright/test@1.58.2)(@types/node@24.19.4)(react-dom@19.0.0(react@19.0.0))(react@19.0.0)
       qrcode.react:
         specifier: ^4.2.0
         version: 4.2.0(react@19.0.0)
@@ -66,8 +66,8 @@ importers:
         specifier: ^8.0.1
         version: 8.0.1(@types/react@19.0.8)(react-dom@19.0.0(react@19.0.0))(react@19.0.0)
       '@types/node':
-        specifier: 22.13.1
-        version: 22.13.1
+        specifier: 24.19.4
+        version: 24.19.4
       '@types/react':
         specifier: 19.0.8
         version: 19.0.8
@@ -100,10 +100,10 @@ importers:
         version: 5.7.3
       vite:
         specifier: ^8.1.6
-        version: 8.3.5(@types/node@22.13.1)(jiti@1.21.7)(yaml@2.9.0)
+        version: 8.3.5(@types/node@24.19.4)(jiti@1.21.7)(yaml@2.9.0)
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.13.1)(jsdom@29.1.1)(vite@8.3.5(@types/node@22.13.1)(jiti@1.21.7)(yaml@2.9.0))
+        version: 4.1.12(@types/node@24.19.4)(jsdom@29.1.1)(vite@8.3.5(@types/node@24.19.4)(jiti@1.21.7)(yaml@2.9.0))
 
 packages:
 
@@ -822,8 +822,8 @@ packages:
   '@types/json5@0.0.29':
     resolution: {integrity: sha512-dRLjCWHYg4oaA77cxO64oO+7JwCwnIzkZPdrrC71jQmQtlhM556pwKo5bUzqvZndkVbeFLIIi+9TC40JNF5hNQ==}
 
-  '@types/node@22.13.1':
-    resolution: {integrity: sha512-jK8uzQlrvXqEU91UxiK5J7pKHyzgnI1Qnl0QDHIgVGuolJhRb9EEl28Cj9b3rGR8B2lhFCtvIm5os8lFnO/1Ew==}
+  '@types/node@24.19.4':
+    resolution: {integrity: sha512-s04odlR3ksJrLu7QLi+pddkWLD0RmSbcP9KuWn2/ozQKAp/YgwBC/6x9kJj8yAzZnGPfxePm7zm7nysVPCRagw==}
 
   '@types/offscreencanvas@2019.7.3':
     resolution: {integrity: sha512-ieXiYmgSRXUDeOntE1InxjWyvEelZGP63M+cGuquuRLuIKKT1osnkXjxev9B7d1nXSug5vpunx+gNlbVxMlC9A==}
@@ -2713,8 +2713,8 @@ packages:
     resolution: {integrity: sha512-nWJ91DjeOkej/TA8pXQ3myruKpKEYgqvpw9lz4OPHj/NWFNluYrjbz9j01CJ8yKQd2g4jFoOkINCTW2I5LEEyw==}
     engines: {node: '>= 0.4'}
 
-  undici-types@6.20.0:
-    resolution: {integrity: sha512-Ny6QZ2Nju20vw1SRHe3d9jVu6gJ+4e3+MMpqu7pqE5HT6WsTSlce++GQmK5UXS8mzV8DSYHrQH+Xrf2jVcuKNg==}
+  undici-types@7.24.6:
+    resolution: {integrity: sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==}
 
   undici@7.30.1:
     resolution: {integrity: sha512-03KrMbjIFDWQR5RNPrSw3bd1r12JpyFQl9/yxjUbJtqkjmllqC5lFjZh6ujeuJCKr8EOQvRW872Oy/az+nLYxg==}
@@ -3551,9 +3551,9 @@ snapshots:
 
   '@types/json5@0.0.29': {}
 
-  '@types/node@22.13.1':
+  '@types/node@24.19.4':
     dependencies:
-      undici-types: 6.20.0
+      undici-types: 7.24.6
 
   '@types/offscreencanvas@2019.7.3': {}
 
@@ -3748,13 +3748,13 @@ snapshots:
       chai: 6.2.2
       tinyrainbow: 3.1.1
 
-  '@vitest/mocker@4.1.12(vite@8.3.5(@types/node@22.13.1)(jiti@1.21.7)(yaml@2.9.0))':
+  '@vitest/mocker@4.1.12(vite@8.3.5(@types/node@24.19.4)(jiti@1.21.7)(yaml@2.9.0))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 8.3.5(@types/node@22.13.1)(jiti@1.21.7)(yaml@2.9.0)
+      vite: 8.3.5(@types/node@24.19.4)(jiti@1.21.7)(yaml@2.9.0)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -4969,7 +4969,7 @@ snapshots:
 
   natural-compare@1.4.0: {}
 
-  next@16.4.5(@babel/core@7.29.7)(@playwright/test@1.58.2)(@types/node@22.13.1)(react-dom@19.0.0(react@19.0.0))(react@19.0.0):
+  next@16.4.5(@babel/core@7.29.7)(@playwright/test@1.58.2)(@types/node@24.19.4)(react-dom@19.0.0(react@19.0.0))(react@19.0.0):
     dependencies:
       '@next/env': 16.4.5
       '@swc/helpers': 0.5.23
@@ -4989,7 +4989,7 @@ snapshots:
       '@next/swc-win32-arm64-msvc': 16.4.5
       '@next/swc-win32-x64-msvc': 16.4.5
       '@playwright/test': 1.58.2
-      sharp: 0.35.5(@types/node@22.13.1)
+      sharp: 0.35.5(@types/node@24.19.4)
     transitivePeerDependencies:
       - '@babel/core'
       - '@types/node'
@@ -5329,7 +5329,7 @@ snapshots:
       es-errors: 1.3.0
       es-object-atoms: 1.1.1
 
-  sharp@0.35.5(@types/node@22.13.1):
+  sharp@0.35.5(@types/node@24.19.4):
     dependencies:
       '@img/colour': 1.1.0
       detect-libc: 2.1.2
@@ -5360,7 +5360,7 @@ snapshots:
       '@img/sharp-win32-arm64': 0.35.5
       '@img/sharp-win32-ia32': 0.35.5
       '@img/sharp-win32-x64': 0.35.5
-      '@types/node': 22.13.1
+      '@types/node': 24.19.4
     optional: true
 
   shebang-command@2.0.0:
@@ -5680,7 +5680,7 @@ snapshots:
       has-symbols: 1.1.0
       which-boxed-primitive: 1.1.1
 
-  undici-types@6.20.0: {}
+  undici-types@7.24.6: {}
 
   undici@7.30.1: {}
 
@@ -5726,7 +5726,7 @@ snapshots:
 
   utility-types@3.11.0: {}
 
-  vite@8.3.5(@types/node@22.13.1)(jiti@1.21.7)(yaml@2.9.0):
+  vite@8.3.5(@types/node@24.19.4)(jiti@1.21.7)(yaml@2.9.0):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -5734,15 +5734,15 @@ snapshots:
       rolldown: 1.2.15
       tinyglobby: 0.2.17
     optionalDependencies:
-      '@types/node': 22.13.1
+      '@types/node': 24.19.4
       fsevents: 2.3.3
       jiti: 1.21.7
       yaml: 2.9.0
 
-  vitest@4.1.12(@types/node@22.13.1)(jsdom@29.1.1)(vite@8.3.5(@types/node@22.13.1)(jiti@1.21.7)(yaml@2.9.0)):
+  vitest@4.1.12(@types/node@24.19.4)(jsdom@29.1.1)(vite@8.3.5(@types/node@24.19.4)(jiti@1.21.7)(yaml@2.9.0)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@8.3.5(@types/node@22.13.1)(jiti@1.21.7)(yaml@2.9.0))
+      '@vitest/mocker': 4.1.12(vite@8.3.5(@types/node@24.19.4)(jiti@1.21.7)(yaml@2.9.0))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -5759,10 +5759,10 @@ snapshots:
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.1
-      vite: 8.3.5(@types/node@22.13.1)(jiti@1.21.7)(yaml@2.9.0)
+      vite: 8.3.5(@types/node@24.19.4)(jiti@1.21.7)(yaml@2.9.0)
       why-is-node-running: 2.3.0
     optionalDependencies:
-      '@types/node': 22.13.1
+      '@types/node': 24.19.4
       jsdom: 29.1.1
     transitivePeerDependencies:
       - msw

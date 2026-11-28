@@ -147,7 +147,7 @@ helm install tracefinity oci://ghcr.io/tracefinity/charts/tracefinity \
 
 ### From Source
 
-Prerequisites: Python 3.11+, Node.js 20+, [pnpm](https://pnpm.io/installation)
+Prerequisites: Python 3.11+, Node.js 24+, [pnpm](https://pnpm.io/installation)
 
 ```bash
 git clone https://github.com/tracefinity/tracefinity
