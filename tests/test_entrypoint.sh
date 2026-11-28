@@ -177,6 +177,74 @@ assert_eq "write-check passed for tracefinity" "0" "$?"
 rm -rf "$TESTDIR"
 unset STORAGE_PATH
 
+echo "=== test: write-check failure when ownership already matches ==="
+reset_user
+TESTDIR=$(mktemp -d)
+export STORAGE_PATH="$TESTDIR"
+chown -R tracefinity:tracefinity "$TESTDIR"
+# root can still write but the target user cannot, as on an ACL-managed NAS share
+chmod 0555 "$TESTDIR"
+unset PUID PGID
+ERRFILE=$(mktemp)
+
+STATUS=0
+$ENTRYPOINT true 2>"$ERRFILE" || STATUS=$?
+assert_eq "entrypoint exits 1" "1" "$STATUS"
+
+COUNT=$(grep -c "owner 1000:1000" "$ERRFILE" || true)
+assert_eq "error reports the current owner" "1" "$COUNT"
+
+COUNT=$(grep -c "Permission denied" "$ERRFILE" || true)
+assert_eq "error includes the failed write's error" "1" "$COUNT"
+
+COUNT=$(grep -c "chown" "$ERRFILE" || true)
+assert_eq "error does not suggest chown" "0" "$COUNT"
+
+COUNT=$(grep -c "set PUID and PGID" "$ERRFILE" || true)
+assert_eq "error suggests PUID and PGID" "1" "$COUNT"
+
+chmod 0755 "$TESTDIR"
+rm -rf "$TESTDIR" "$ERRFILE"
+unset STORAGE_PATH
+
+echo "=== test: --user write-check failure when ownership already matches ==="
+reset_user
+TESTDIR=$(mktemp -d)
+export STORAGE_PATH="$TESTDIR"
+chown -R tracefinity:tracefinity "$TESTDIR"
+chmod 0555 "$TESTDIR"
+ERRFILE=$(mktemp)
+
+STATUS=0
+gosu tracefinity "$ENTRYPOINT" true 2>"$ERRFILE" || STATUS=$?
+assert_eq "entrypoint exits 1" "1" "$STATUS"
+
+COUNT=$(grep -c "Permission denied" "$ERRFILE" || true)
+assert_eq "error includes the failed write's error" "1" "$COUNT"
+
+COUNT=$(grep -c "chown" "$ERRFILE" || true)
+assert_eq "error does not suggest chown" "0" "$COUNT"
+
+chmod 0755 "$TESTDIR"
+rm -rf "$TESTDIR" "$ERRFILE"
+unset STORAGE_PATH
+
+echo "=== test: --user write-check failure on a root-owned directory ==="
+TESTDIR=$(mktemp -d)
+export STORAGE_PATH="$TESTDIR"
+chmod 0755 "$TESTDIR"
+ERRFILE=$(mktemp)
+
+STATUS=0
+gosu tracefinity "$ENTRYPOINT" true 2>"$ERRFILE" || STATUS=$?
+assert_eq "entrypoint exits 1" "1" "$STATUS"
+
+COUNT=$(grep -c "busybox chown -R 1000:1000" "$ERRFILE" || true)
+assert_eq "error still suggests chown for a pre-rootless volume" "1" "$COUNT"
+
+rm -rf "$TESTDIR" "$ERRFILE"
+unset STORAGE_PATH
+
 echo ""
 echo "results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || exit 1
