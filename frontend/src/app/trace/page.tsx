@@ -238,27 +238,28 @@ function CapturePageContent() {
     return `/trace/${sessionId}?${params.toString()}`
   }
 
-  async function processSessionToSave(sessionId: string) {
+  // does what Corners and Trace would for a new capture; false when the page was left on the way
+  async function correctAndTrace(sessionId: string): Promise<boolean> {
     if (!preferredTracer) throw new Error('Select a tracer before using Skip to Save.')
 
     setQuickStatus('Preparing corners...')
     const session = await getSession(sessionId)
+    if (!mountedRef.current) return false
     if (!session.corners || session.corners.length !== 4 || !session.paper_size) {
       throw new Error('Station corners were not applied to this photo.')
     }
     setQuickStatus('Correcting photo...')
     await setCorners(sessionId, session.corners, session.paper_size)
+    if (!mountedRef.current) return false
 
     setQuickStatus('Tracing tools...')
     const traced = await traceTools(sessionId, 'google', undefined, preferredTracer)
+    if (!mountedRef.current) return false
     if (traced.polygons.length === 0) {
       // Save has nothing to offer; the camera is still live, so say it here
       throw new Error('No tools were found in that photo. Check the sheet and capture again.')
     }
-
-    setQuickStatus('Opening Save...')
-    stopCamera()
-    router.push(editorPath(sessionId, true))
+    return true
   }
 
   async function uploadFile(file: File, skipToSave = false) {
@@ -270,21 +271,28 @@ function CapturePageContent() {
       // with a station the server applies the station's own area
       const drawnArea = !stationId && captureArea && !isFullCaptureArea(captureArea) ? captureArea : null
       const result = await uploadImage(file, stationId, drawnArea)
+      // someone who has moved on must not be pulled back into the editor
+      if (!mountedRef.current) return
       // skipping Corners is only safe when the server found the sheet where the station expects it
       const stationFits = result.corner_source === 'station' && result.station_suggestion?.warnings.length === 0
       if (skipToSave && stationFits) {
-        await processSessionToSave(result.session_id)
+        if (!(await correctAndTrace(result.session_id))) return
+        setQuickStatus('Opening Save...')
+        stopCamera()
+        router.push(editorPath(result.session_id, true))
         return
       }
 
       stopCamera()
       router.push(editorPath(result.session_id))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'upload failed')
+      if (mountedRef.current) setError(err instanceof Error ? err.message : 'upload failed')
     } finally {
-      setUploading(false)
-      setQuickProcessing(false)
-      setQuickStatus(null)
+      if (mountedRef.current) {
+        setUploading(false)
+        setQuickProcessing(false)
+        setQuickStatus(null)
+      }
     }
   }
 

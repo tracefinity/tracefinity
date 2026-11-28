@@ -450,4 +450,64 @@ describe('Skip to Save', () => {
     expect(stop).not.toHaveBeenCalled()
     expect((screen.getByRole('button', { name: /^Skip to Save$/ }) as HTMLButtonElement).disabled).toBe(false)
   })
+
+  it('does not open Save once the page has been left', async () => {
+    mocks.uploadImage.mockResolvedValue(stationUpload())
+    let finishTrace = () => {}
+    mocks.traceTools.mockReturnValue(new Promise((resolve) => {
+      finishTrace = () => resolve({ polygons: [{ id: 'polygon-1' }], mask_url: null })
+    }))
+
+    const view = render(<CapturePage />)
+    fireEvent.click(await readyButton(/^Skip to Save$/))
+    await waitFor(() => expect(mocks.traceTools).toHaveBeenCalledTimes(1))
+    view.unmount()
+    await act(async () => {
+      finishTrace()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(mocks.push).not.toHaveBeenCalled()
+  })
+
+  it('stops working on the capture once the page has been left', async () => {
+    mocks.uploadImage.mockResolvedValue(stationUpload())
+    let answerSession = () => {}
+    mocks.getSession.mockReturnValue(new Promise((resolve) => {
+      answerSession = () => resolve({ id: 'session-1', corners: stationCorners, paper_size: 'a4', polygons: null })
+    }))
+
+    const view = render(<CapturePage />)
+    fireEvent.click(await readyButton(/^Skip to Save$/))
+    await waitFor(() => expect(mocks.getSession).toHaveBeenCalledTimes(1))
+    view.unmount()
+    await act(async () => {
+      answerSession()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(mocks.setCorners).not.toHaveBeenCalled()
+    expect(mocks.traceTools).not.toHaveBeenCalled()
+  })
+
+  it('does not open the editor for a capture that finishes uploading after the page has been left', async () => {
+    let finishUpload = () => {}
+    mocks.uploadImage.mockReturnValue(new Promise((resolve) => {
+      finishUpload = () => resolve(stationUpload())
+    }))
+
+    const view = render(<CapturePage />)
+    fireEvent.click(await readyButton(/^Capture$/))
+    await waitFor(() => expect(mocks.uploadImage).toHaveBeenCalledTimes(1))
+    view.unmount()
+    await act(async () => {
+      finishUpload()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(mocks.push).not.toHaveBeenCalled()
+  })
 })
