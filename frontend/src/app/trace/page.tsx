@@ -40,14 +40,14 @@ function CapturePageContent() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const mediaWrapperRef = useRef<HTMLDivElement>(null)
   const mediaContainerRef = useRef<HTMLDivElement>(null)
-  const previousStationIdRef = useRef<string | null>(stationParam)
   const streamRef = useRef<MediaStream | null>(null)
   const cameraRequestGenerationRef = useRef(0)
   const mountedRef = useRef(true)
   const captureInFlightRef = useRef(false)
+  const availabilityRequestRef = useRef(0)
   const [selectedStationId, setSelectedStationId] = useState<string | null>(stationParam)
   const [stations, setStations] = useState<PhotoStation[]>([])
-  const [photoStationsEnabled, setPhotoStationsEnabled] = useState(false)
+  const [availability, setAvailability] = useState<'checking' | 'on' | 'failed'>('checking')
   const [loadingStations, setLoadingStations] = useState(false)
   const [captureArea, setCaptureArea] = useState<CaptureCrop | null>(null)
   const [fullCaptureAreaOverride, setFullCaptureAreaOverride] = useState(false)
@@ -135,46 +135,46 @@ function CapturePageContent() {
     setSelectedStationId(null)
   }, [stationParam])
 
-  useEffect(() => {
-    if (previousStationIdRef.current === selectedStationId) return
-    previousStationIdRef.current = selectedStationId
-
-    setMediaSize({ width: 0, height: 0 })
-    setFittedSize({ width: 0, height: 0 })
-    startCamera()
-  }, [selectedStationId, startCamera])
-
-  useEffect(() => {
-    let cancelled = false
+  const loadStations = useCallback(async () => {
     setLoadingStations(true)
-    getAvailableKeys()
-      .then(async (keys) => {
-        if (cancelled) return
-        setPhotoStationsEnabled(keys.photo_stations)
-        if (!keys.photo_stations) {
-          setStations([])
-          setSelectedStationId(null)
-          return
-        }
-        const items = await listPhotoStations()
-        if (!cancelled) setStations(items)
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setPhotoStationsEnabled(false)
-          setStations([])
-          setSelectedStationId(null)
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingStations(false)
-      })
-
-    return () => { cancelled = true }
+    try {
+      const items = await listPhotoStations()
+      if (mountedRef.current) setStations(items)
+    } catch {
+      if (mountedRef.current) {
+        setStations([])
+        setSelectedStationId(null)
+      }
+    } finally {
+      if (mountedRef.current) setLoadingStations(false)
+    }
   }, [])
 
+  // capture belongs to photo stations: nothing here runs until the server says they are on
+  const checkAvailability = useCallback(async () => {
+    const request = ++availabilityRequestRef.current
+    setAvailability('checking')
+    try {
+      const keys = await getAvailableKeys()
+      if (!mountedRef.current || request !== availabilityRequestRef.current) return
+      if (!keys.photo_stations) {
+        router.replace('/')
+        return
+      }
+      setPreferredTracer(fromSaveAndNewLoop ? getPreferredTracerId(keys.tracers || []) : null)
+      setAvailability('on')
+      void loadStations()
+    } catch {
+      if (mountedRef.current && request === availabilityRequestRef.current) setAvailability('failed')
+    }
+  }, [fromSaveAndNewLoop, loadStations, router])
+
   useEffect(() => {
-    if (!photoStationsEnabled || !selectedStationId) {
+    void checkAvailability()
+  }, [checkAvailability])
+
+  useEffect(() => {
+    if (!selectedStationId) {
       setCaptureArea(null)
       setFullCaptureAreaOverride(false)
       setEditingCaptureArea(false)
@@ -193,27 +193,7 @@ function CapturePageContent() {
       })
 
     return () => { cancelled = true }
-  }, [photoStationsEnabled, selectedStationId])
-
-  useEffect(() => {
-    if (!fromSaveAndNewLoop) {
-      setPreferredTracer(null)
-      return
-    }
-
-    let cancelled = false
-    getAvailableKeys()
-      .then((keys) => {
-        if (cancelled) return
-        const available = keys.tracers || []
-        setPreferredTracer(getPreferredTracerId(available))
-      })
-      .catch(() => {
-        if (!cancelled) setPreferredTracer(null)
-      })
-
-    return () => { cancelled = true }
-  }, [fromSaveAndNewLoop])
+  }, [selectedStationId])
 
   useEffect(() => {
     if (stream) return
@@ -260,12 +240,10 @@ function CapturePageContent() {
   }
 
   useEffect(() => {
-    void startCamera()
-  }, [startCamera])
+    if (availability === 'on') void startCamera()
+  }, [availability, startCamera])
 
-  const canSkipToSave = photoStationsEnabled
-    && fromSaveAndNewLoop
-    && Boolean(selectedStationId && preferredTracer)
+  const canSkipToSave = fromSaveAndNewLoop && Boolean(selectedStationId && preferredTracer)
 
   function traceParams(stationId: string | null, skipToSave = false) {
     const params = new URLSearchParams({ capture: '1' })
@@ -309,14 +287,13 @@ function CapturePageContent() {
     setQuickStatus(skipToSave ? 'Uploading photo...' : null)
     setError(null)
     try {
-      const uploadStationId = photoStationsEnabled ? selectedStationId : null
-      const uploadCaptureArea = photoStationsEnabled && captureArea && !isFullCaptureArea(captureArea)
+      const uploadCaptureArea = captureArea && !isFullCaptureArea(captureArea)
         ? captureArea
-        : photoStationsEnabled && fullCaptureAreaOverride
+        : fullCaptureAreaOverride
           ? { x: 0, y: 0, width: 1, height: 1 }
           : null
-      const result = await uploadImage(file, uploadStationId, uploadCaptureArea)
-      const appliedStationId = photoStationsEnabled ? result.station_id || selectedStationId : null
+      const result = await uploadImage(file, selectedStationId, uploadCaptureArea)
+      const appliedStationId = result.station_id || selectedStationId
       if (skipToSave) {
         if (!appliedStationId || result.corner_source !== 'station') {
           throw new Error('The selected station could not be reused for this photo.')
@@ -381,6 +358,28 @@ function CapturePageContent() {
     }
   }
 
+  if (availability === 'checking') return <CaptureFallback />
+
+  if (availability === 'failed') {
+    return (
+      <div className="h-[calc(100vh-44px)] flex flex-col w-full">
+        <StepBar steps={STEPS} current={0} />
+        <div className="flex-1 flex items-center justify-center p-3">
+          <div className="w-full max-w-xs space-y-2">
+            <Alert variant="error">The server settings could not be read, so capture cannot start.</Alert>
+            <button
+              type="button"
+              onClick={checkAvailability}
+              className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="h-[calc(100vh-44px)] flex flex-col w-full">
       <StepBar steps={STEPS} current={0} />
@@ -425,76 +424,72 @@ function CapturePageContent() {
               </div>
             </div>
 
-            {photoStationsEnabled && (
-              <>
-                <div className="glass rounded-[10px] px-3 py-3">
-                  <h3 className="text-[10px] font-semibold text-text-muted uppercase tracking-widest mb-2">
-                    Photo Station
-                  </h3>
-                  <select
-                    value={selectedStationId || ''}
-                    onChange={(e) => setSelectedStationId(e.target.value || null)}
-                    disabled={uploading || loadingStations}
-                    className="w-full h-9 px-2 rounded-[8px] bg-elevated border border-border-subtle text-sm text-text-primary focus:outline-none focus:border-accent"
-                  >
-                    <option value="">
-                      {loadingStations ? 'Loading stations...' : 'No station'}
-                    </option>
-                    {stations.map((station) => (
-                      <option key={station.id} value={station.id}>
-                        {station.name}
-                      </option>
-                    ))}
-                  </select>
-                  {selectedStationId && (
-                    <p className="mt-1.5 text-[11px] text-text-muted">
-                      Saved corners and capture area will be reused.
-                    </p>
+            <div className="glass rounded-[10px] px-3 py-3">
+              <h3 className="text-[10px] font-semibold text-text-muted uppercase tracking-widest mb-2">
+                Photo Station
+              </h3>
+              <select
+                value={selectedStationId || ''}
+                onChange={(e) => setSelectedStationId(e.target.value || null)}
+                disabled={uploading || loadingStations}
+                className="w-full h-9 px-2 rounded-[8px] bg-elevated border border-border-subtle text-sm text-text-primary focus:outline-none focus:border-accent"
+              >
+                <option value="">
+                  {loadingStations ? 'Loading stations...' : 'No station'}
+                </option>
+                {stations.map((station) => (
+                  <option key={station.id} value={station.id}>
+                    {station.name}
+                  </option>
+                ))}
+              </select>
+              {selectedStationId && (
+                <p className="mt-1.5 text-[11px] text-text-muted">
+                  Saved corners and capture area will be reused.
+                </p>
+              )}
+            </div>
+
+            <div className="glass rounded-[10px] px-3 py-3">
+              <h3 className="text-[10px] font-semibold text-text-muted uppercase tracking-widest mb-2">
+                Capture Area
+              </h3>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-text-secondary">
+                    {isFullCaptureArea(captureArea) ? 'Full frame' : editingCaptureArea ? 'Editing' : 'Cropped'}
+                  </span>
+                  {captureArea && !isFullCaptureArea(captureArea) && (
+                    <span className="text-text-muted">
+                      {Math.round(captureArea.width * 100)}% x {Math.round(captureArea.height * 100)}%
+                    </span>
                   )}
                 </div>
-
-                <div className="glass rounded-[10px] px-3 py-3">
-                  <h3 className="text-[10px] font-semibold text-text-muted uppercase tracking-widest mb-2">
-                    Capture Area
-                  </h3>
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="text-text-secondary">
-                        {isFullCaptureArea(captureArea) ? 'Full frame' : editingCaptureArea ? 'Editing' : 'Cropped'}
-                      </span>
-                      {captureArea && !isFullCaptureArea(captureArea) && (
-                        <span className="text-text-muted">
-                          {Math.round(captureArea.width * 100)}% x {Math.round(captureArea.height * 100)}%
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={beginCaptureAreaEdit}
-                      disabled={uploading || !stream}
-                      className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center gap-1.5"
-                    >
-                      <Crop className="w-4 h-4" />
-                      {captureArea ? 'Edit area' : 'Set area'}
-                    </button>
-                    {captureArea && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCaptureArea(null)
-                          setFullCaptureAreaOverride(true)
-                          setEditingCaptureArea(false)
-                        }}
-                        disabled={uploading}
-                        className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center"
-                      >
-                        Full frame
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </>
-            )}
+                <button
+                  type="button"
+                  onClick={beginCaptureAreaEdit}
+                  disabled={uploading || !stream}
+                  className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center gap-1.5"
+                >
+                  <Crop className="w-4 h-4" />
+                  {captureArea ? 'Edit area' : 'Set area'}
+                </button>
+                {captureArea && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCaptureArea(null)
+                      setFullCaptureAreaOverride(true)
+                      setEditingCaptureArea(false)
+                    }}
+                    disabled={uploading}
+                    className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center"
+                  >
+                    Full frame
+                  </button>
+                )}
+              </div>
+            </div>
 
             {error && <Alert variant="error">{error}</Alert>}
           </div>

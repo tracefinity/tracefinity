@@ -12,14 +12,17 @@ const mocks = vi.hoisted(() => ({
   getUserMedia: vi.fn(),
   listPhotoStations: vi.fn(),
   push: vi.fn(),
+  replace: vi.fn(),
   searchParams: new URLSearchParams(),
   setCorners: vi.fn(),
   traceTools: vi.fn(),
   uploadImage: vi.fn(),
 }))
 
+const router = { push: mocks.push, replace: mocks.replace }
+
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push }),
+  useRouter: () => router,
   useSearchParams: () => mocks.searchParams,
 }))
 
@@ -64,7 +67,7 @@ describe('capture workflow races', () => {
     mocks.searchParams = new URLSearchParams()
     mocks.getAvailableKeys.mockReset().mockResolvedValue({
       google: true,
-      photo_stations: false,
+      photo_stations: true,
       tracers: [{ id: 'gemini', label: 'Gemini API' }],
     })
     mocks.getPhotoStation.mockReset()
@@ -73,6 +76,7 @@ describe('capture workflow races', () => {
     mocks.getUserMedia.mockReset()
     mocks.listPhotoStations.mockReset().mockResolvedValue([])
     mocks.push.mockReset()
+    mocks.replace.mockReset()
     mocks.setCorners.mockReset()
     mocks.traceTools.mockReset()
     mocks.uploadImage.mockReset()
@@ -182,5 +186,102 @@ describe('capture workflow races', () => {
     await screen.findByText('quick processing failed')
     expect(stop).not.toHaveBeenCalled()
     expect((screen.getByRole('button', { name: /^Capture$/ }) as HTMLButtonElement).disabled).toBe(false)
+  })
+})
+
+describe('capture page availability', () => {
+  const stationsOn = { google: true, photo_stations: true, tracers: [{ id: 'gemini', label: 'Gemini API' }] }
+
+  beforeEach(() => {
+    mocks.searchParams = new URLSearchParams()
+    mocks.getAvailableKeys.mockReset()
+    mocks.getPhotoStation.mockReset()
+    mocks.getPreferredTracerId.mockReset().mockReturnValue(null)
+    mocks.getUserMedia.mockReset().mockResolvedValue(fakeMediaStream().stream)
+    mocks.listPhotoStations.mockReset().mockResolvedValue([])
+    mocks.push.mockReset()
+    mocks.replace.mockReset()
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: mocks.getUserMedia },
+    })
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: vi.fn().mockReturnValue({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    })
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('returns to the dashboard without opening the camera when photo stations are off', async () => {
+    mocks.getAvailableKeys.mockResolvedValue({ ...stationsOn, photo_stations: false })
+
+    render(<CapturePage />)
+
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/'))
+    expect(mocks.getUserMedia).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /^Capture$/ })).toBeNull()
+  })
+
+  it('waits to learn that photo stations are on before opening the camera', async () => {
+    let answer: (keys: typeof stationsOn) => void = () => {}
+    mocks.getAvailableKeys.mockReturnValue(new Promise((resolve) => {
+      answer = resolve
+    }))
+
+    render(<CapturePage />)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(mocks.getUserMedia).not.toHaveBeenCalled()
+
+    await act(async () => {
+      answer(stationsOn)
+    })
+
+    await waitFor(() => expect(mocks.getUserMedia).toHaveBeenCalledTimes(1))
+    expect(mocks.replace).not.toHaveBeenCalled()
+  })
+
+  it('offers a retry when the server settings cannot be read', async () => {
+    mocks.getAvailableKeys.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(stationsOn)
+
+    render(<CapturePage />)
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(mocks.getUserMedia).not.toHaveBeenCalled()
+
+    fireEvent.click(retry)
+
+    await waitFor(() => expect(mocks.getUserMedia).toHaveBeenCalledTimes(1))
+  })
+
+  it('keeps the camera running when another station is picked', async () => {
+    mocks.getAvailableKeys.mockResolvedValue(stationsOn)
+    mocks.listPhotoStations.mockResolvedValue([
+      { id: 'station-1', name: 'Desk station', capture_crop: null },
+      { id: 'station-2', name: 'Bench station', capture_crop: null },
+    ])
+    mocks.getPhotoStation.mockResolvedValue({ capture_crop: null })
+
+    render(<CapturePage />)
+    const select = await screen.findByRole('combobox')
+    await waitFor(() => expect(select.querySelectorAll('option')).toHaveLength(3))
+    await waitFor(() => expect(mocks.getUserMedia).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(select, { target: { value: 'station-2' } })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(mocks.getUserMedia).toHaveBeenCalledTimes(1)
   })
 })
