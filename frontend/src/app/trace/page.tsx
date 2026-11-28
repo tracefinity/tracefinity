@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { Camera, Crop, Loader2, SkipForward, Upload } from 'lucide-react'
 import { Alert } from '@/components/Alert'
 import { CaptureAreaOverlay } from '@/components/CaptureAreaOverlay'
+import { PHOTO_GUIDE_URL } from '@/components/PhotoWarningsBanner'
 import { StepBar } from '@/components/StepBar'
 import { deleteSession, getAvailableKeys, getSession, listPhotoStations, setCorners, traceTools, uploadImage } from '@/lib/api'
 import { getPreferredTracerId } from '@/lib/tracerPreference'
@@ -416,6 +417,13 @@ function CapturePageContent() {
                   className="hidden"
                 />
               </div>
+              <p className="mt-2 text-[11px] leading-snug text-text-muted">
+                A camera frame carries no EXIF, so the camera distance check is skipped. Keep the camera
+                60 cm or more above the sheet, or thick tools trace oversized.{' '}
+                <a href={PHOTO_GUIDE_URL} target="_blank" rel="noopener noreferrer" className="underline">
+                  See the photo guide
+                </a>
+              </p>
             </div>
 
             <div className="glass rounded-[10px] px-3 py-3">

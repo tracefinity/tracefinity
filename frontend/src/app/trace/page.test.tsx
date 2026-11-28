@@ -256,6 +256,14 @@ describe('capture page availability', () => {
     await waitFor(() => expect(mocks.getUserMedia).toHaveBeenCalledTimes(1))
   })
 
+  it('says the camera distance is not checked and links the photo guide', async () => {
+    render(<CapturePage />)
+
+    const guide = await screen.findByRole('link', { name: /photo guide/i })
+    expect(guide.getAttribute('href')).toMatch(/usage\/uploading-photos\.md$/)
+    expect(screen.getByText(/60 cm or more above the sheet/)).toBeTruthy()
+  })
+
   it('names the station select', async () => {
     render(<CapturePage />)
 
