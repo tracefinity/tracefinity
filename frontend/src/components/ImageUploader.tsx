@@ -150,8 +150,11 @@ function UploadIllustration({ reduceMotion }: { reduceMotion: boolean }) {
   )
 }
 
+const PRIMARY_ACTION = 'min-h-11 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-accent text-white text-sm font-semibold shadow-lg shadow-accent/20 cursor-pointer'
+
 interface Props {
   onUpload: (file: File) => void
+  // offered only where camera capture is switched on
   onCaptureRequest?: () => void
   disabled?: boolean
 }
@@ -161,10 +164,14 @@ export function ImageUploader({ onUpload, onCaptureRequest, disabled }: Props) {
   const [isDragging, setIsDragging] = useState(false)
   const reduceMotion = useReducedMotion()
 
+  function openFilePicker() {
+    if (!disabled) fileInputRef.current?.click()
+  }
+
   function handleClick(e: React.MouseEvent<HTMLDivElement>) {
     const target = e.target as HTMLElement
     if (target.closest('button,input')) return
-    if (!disabled) fileInputRef.current?.click()
+    openFilePicker()
   }
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -246,31 +253,32 @@ export function ImageUploader({ onUpload, onCaptureRequest, disabled }: Props) {
                 Take a top-down photo
               </li>
             </ul>
-            <div className="flex flex-col sm:flex-row gap-2 justify-center sm:justify-start">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onCaptureRequest?.()
-                }}
-                disabled={disabled || !onCaptureRequest}
-                className="min-h-11 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-accent text-white text-sm font-semibold shadow-lg shadow-accent/20 cursor-pointer disabled:opacity-50"
-              >
-                <Camera className="w-4 h-4" />
-                Take photo
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  if (!disabled) fileInputRef.current?.click()
-                }}
-                className="min-h-11 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-elevated border border-border-subtle text-text-primary text-sm font-semibold hover:bg-glass-hover transition-colors cursor-pointer"
-              >
+            {onCaptureRequest ? (
+              <div className="flex flex-col sm:flex-row gap-2 justify-center sm:justify-start">
+                <button
+                  type="button"
+                  onClick={onCaptureRequest}
+                  disabled={disabled}
+                  className={`${PRIMARY_ACTION} disabled:opacity-50`}
+                >
+                  <Camera className="w-4 h-4" />
+                  Take photo
+                </button>
+                <button
+                  type="button"
+                  onClick={openFilePicker}
+                  className="min-h-11 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-elevated border border-border-subtle text-text-primary text-sm font-semibold hover:bg-glass-hover transition-colors cursor-pointer"
+                >
+                  <Upload className="w-4 h-4" />
+                  Upload file
+                </button>
+              </div>
+            ) : (
+              <button type="button" onClick={openFilePicker} className={PRIMARY_ACTION}>
                 <Upload className="w-4 h-4" />
-                Upload file
+                Upload photo
               </button>
-            </div>
+            )}
           </div>
         </div>
       )}

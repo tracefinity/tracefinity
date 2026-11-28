@@ -439,7 +439,8 @@ export default function HomePage() {
     setError(null)
     try {
       const result = await uploadImage(file)
-      router.push(`/trace/${result.session_id}?capture=1`)
+      const tracePath = `/trace/${result.session_id}`
+      router.push(photoStationsEnabled ? `${tracePath}?capture=1` : tracePath)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'upload failed')
     } finally {
@@ -554,7 +555,7 @@ export default function HomePage() {
       <div data-tour="upload">
         <ImageUploader
           onUpload={handleUpload}
-          onCaptureRequest={() => router.push('/trace')}
+          onCaptureRequest={photoStationsEnabled ? () => router.push('/trace') : undefined}
           disabled={uploading}
         />
       </div>

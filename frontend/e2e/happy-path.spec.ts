@@ -59,10 +59,15 @@ test.describe.serial('happy path', () => {
     await page.goto('/')
     await page.waitForLoadState('networkidle')
 
+    // camera capture comes with photo stations, which this server leaves off
+    await expect(page.getByRole('button', { name: 'Upload photo' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Take photo' })).toHaveCount(0)
+
     const fileInput = page.locator('input[type="file"]')
     await fileInput.setInputFiles(FIXTURE_IMAGE)
 
     await page.waitForURL(/\/trace\//, { timeout: 60_000 })
+    expect(new URL(page.url()).search).toBe('')
     sessionId = page.url().split('/trace/')[1]
     expect(sessionId).toBeTruthy()
   })
@@ -105,6 +110,7 @@ test.describe.serial('happy path', () => {
     const saveBtn = page.getByRole('button', { name: /^Save \d+ tools?$/ })
     await expect(saveBtn).toBeVisible()
     await expect(saveBtn).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Save and New' })).toHaveCount(0)
   })
 
   test('save to library', async () => {

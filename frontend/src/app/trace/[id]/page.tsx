@@ -286,7 +286,7 @@ export default function TracePage() {
   const searchParams = useSearchParams()
   const { theme } = useTheme()
   const sessionId = params.id as string
-  const hasCaptureStep = searchParams.get('capture') === '1'
+  const captureRequested = searchParams.get('capture') === '1'
   const requestedStationId = searchParams.get('station')
   const stationWasAppliedOnUpload = searchParams.get('stationApplied') === '1'
   const fromSaveAndNewLoop = searchParams.get('loop') === '1'
@@ -329,6 +329,8 @@ export default function TracePage() {
   const statusInterval = useRef<NodeJS.Timeout | null>(null)
   const polygonsDirtyRef = useRef(false)
   const [photoStationsEnabled, setPhotoStationsEnabled] = useState(false)
+  // a capture=1 link must not bring the step back while stations are off
+  const hasCaptureStep = photoStationsEnabled && captureRequested
   const autoSelectedSkipToolsRef = useRef(false)
 
   const {
@@ -1140,14 +1142,16 @@ export default function TracePage() {
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                 {saving ? 'Saving...' : includedPolygons.size === 0 ? 'Select tools to save' : `Save ${includedPolygons.size} tool${includedPolygons.size === 1 ? '' : 's'}`}
               </button>
-              <button
-                onClick={() => handleSaveToLibrary(saveAndNewPath)}
-                disabled={includedPolygons.size === 0 || saving}
-                className="btn-secondary w-full py-2 text-sm inline-flex items-center justify-center gap-1.5"
-              >
-                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-                {saving ? 'Saving...' : 'Save and New'}
-              </button>
+              {photoStationsEnabled && (
+                <button
+                  onClick={() => handleSaveToLibrary(saveAndNewPath)}
+                  disabled={includedPolygons.size === 0 || saving}
+                  className="btn-secondary w-full py-2 text-sm inline-flex items-center justify-center gap-1.5"
+                >
+                  {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {saving ? 'Saving...' : 'Save and New'}
+                </button>
+              )}
               <button
                 onClick={() => setStep('trace')}
                 className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center"
