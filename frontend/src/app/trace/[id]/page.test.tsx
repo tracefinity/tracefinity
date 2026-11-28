@@ -146,13 +146,13 @@ async function renderSaveStep(photoStations: boolean, query: string) {
   await screen.findByRole('heading', { name: 'Select Tools' })
 }
 
-async function renderCornersStep(session: typeof uploadedSession, query = 'capture=1') {
+async function renderCornersStep(session: typeof uploadedSession, query = 'capture=1', options = 3) {
   mocks.searchParams = new URLSearchParams(query)
   mocks.getSession.mockResolvedValue(session)
   render(<TracePage />)
   await screen.findByRole('heading', { name: 'Adjust Corners' })
   const select = await screen.findByRole('combobox')
-  await waitFor(() => expect(select.querySelectorAll('option')).toHaveLength(3))
+  await waitFor(() => expect(select.querySelectorAll('option')).toHaveLength(options))
   return select as HTMLSelectElement
 }
 
@@ -315,5 +315,56 @@ describe('trace editor corners changed by hand', () => {
     await renderOnDeskStation()
 
     expect(await continueThenSaveAndNew()).toBe('/trace?station=station-1&loop=1')
+  })
+})
+
+describe('trace editor station list failures', () => {
+  it('says the stations could not be loaded, not that none are saved', async () => {
+    mocks.listPhotoStations.mockRejectedValue(new Error('offline'))
+    mocks.listPhotoStationSuggestions.mockRejectedValue(new Error('offline'))
+
+    await renderCornersStep(uploadedSession, 'capture=1', 1)
+
+    expect(await screen.findByText('Photo stations could not be loaded.')).toBeTruthy()
+    expect(screen.queryByText('No stations saved')).toBeNull()
+    expect(screen.queryByText(/Confirm the first setup/)).toBeNull()
+  })
+
+  it('loads the stations again on retry', async () => {
+    mocks.listPhotoStations.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([desk])
+    mocks.listPhotoStationSuggestions.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
+      suggestions: [suggestion(desk)],
+      station_count: 1,
+    })
+    await renderCornersStep(uploadedSession, 'capture=1', 1)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+
+    expect(await screen.findByRole('option', { name: /Desk station/ })).toBeTruthy()
+    expect(screen.queryByText('Photo stations could not be loaded.')).toBeNull()
+  })
+
+  it('keeps the stations that did load when only their match with the photo fails', async () => {
+    mocks.listPhotoStations.mockResolvedValue([desk, bench])
+    mocks.listPhotoStationSuggestions.mockRejectedValue(new Error('offline'))
+
+    await renderCornersStep(uploadedSession, 'capture=1', 3)
+
+    expect(await screen.findByText('Photo stations could not be loaded.')).toBeTruthy()
+    expect(screen.getByRole('option', { name: /Desk station/ })).toBeTruthy()
+  })
+
+  it('still returns to capture with the station the session holds', async () => {
+    mocks.listPhotoStations.mockRejectedValue(new Error('offline'))
+    mocks.listPhotoStationSuggestions.mockRejectedValue(new Error('offline'))
+    mocks.getSession.mockResolvedValue({ ...tracedSession, station_id: 'station-1' })
+    mocks.searchParams = new URLSearchParams('capture=1&skipToSave=1')
+    render(<TracePage />)
+    const saveAndNew = await screen.findByRole('button', { name: 'Save and New' })
+    await waitFor(() => expect((saveAndNew as HTMLButtonElement).disabled).toBe(false))
+
+    fireEvent.click(saveAndNew)
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/trace?station=station-1&loop=1'))
   })
 })

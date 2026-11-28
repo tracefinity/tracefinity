@@ -88,6 +88,8 @@ function usePhotoStations({
   const [reusingStationId, setReusingStationId] = useState<string | null>(null)
   const [redetectingCorners, setRedetectingCorners] = useState(false)
   const [activePhotoStationId, setActivePhotoStationId] = useState<string | null>(null)
+  const [stationsLoadFailed, setStationsLoadFailed] = useState(false)
+  const stationsRequestRef = useRef(0)
   const adoptedSessionIdRef = useRef<string | null>(null)
   const sessionNoticeShownRef = useRef(false)
   const cornerOperationInFlightRef = useRef(false)
@@ -105,20 +107,24 @@ function usePhotoStations({
     setCornerOperationBusy(false)
   }, [])
 
-  const refreshStationSuggestions = useCallback(async () => {
-    if (!enabled) return
-    try {
-      const [result, stations] = await Promise.all([
-        listPhotoStationSuggestions(sessionId),
-        listPhotoStations().catch(() => photoStations),
-      ])
-      setPhotoStations(stations)
-      setStationSuggestions(result.suggestions)
-      setPhotoStationCount(stations.length || result.station_count)
-    } catch {
-      setStationSuggestions([])
-    }
-  }, [enabled, sessionId, photoStations])
+  // either request can fail alone; what did load is kept and the failure is shown
+  const loadStations = useCallback(async () => {
+    const request = ++stationsRequestRef.current
+    setStationsLoadFailed(false)
+    const [suggested, listed] = await Promise.allSettled([
+      listPhotoStationSuggestions(sessionId),
+      listPhotoStations(),
+    ])
+    if (request !== stationsRequestRef.current) return
+    if (listed.status === 'fulfilled') setPhotoStations(listed.value)
+    if (suggested.status === 'fulfilled') setStationSuggestions(suggested.value.suggestions)
+    setPhotoStationCount(
+      listed.status === 'fulfilled'
+        ? listed.value.length
+        : suggested.status === 'fulfilled' ? suggested.value.station_count : 0
+    )
+    setStationsLoadFailed(listed.status === 'rejected' || suggested.status === 'rejected')
+  }, [sessionId])
 
   useEffect(() => {
     if (!enabled) {
@@ -131,18 +137,9 @@ function usePhotoStations({
       return
     }
 
-    let cancelled = false
-    Promise.all([
-      listPhotoStationSuggestions(sessionId).catch(() => ({ suggestions: [], station_count: 0 })),
-      listPhotoStations().catch(() => []),
-    ]).then(([stationData, stationList]) => {
-      if (cancelled) return
-      setPhotoStations(stationList)
-      setStationSuggestions(stationData.suggestions)
-      setPhotoStationCount(stationList.length || stationData.station_count)
-    })
-    return () => { cancelled = true }
-  }, [enabled, sessionId])
+    void loadStations()
+    return () => { stationsRequestRef.current += 1 }
+  }, [enabled, loadStations])
 
   const showStationResult = useCallback((suggestion: PhotoStationSuggestion) => {
     const warned = suggestion.warnings.length > 0
@@ -230,14 +227,14 @@ function usePhotoStations({
       setActivePhotoStationId(null)
       setStationNoticeTone('success')
       setStationNotice('Corners redetected.')
-      await refreshStationSuggestions()
+      await loadStations()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'failed to redetect corners')
     } finally {
       setRedetectingCorners(false)
       finishCornerOperation()
     }
-  }, [enabled, finishCornerOperation, paperSize, refreshStationSuggestions, sessionId, setError, setLocalCorners, setSession, startCornerOperation])
+  }, [enabled, finishCornerOperation, loadStations, paperSize, sessionId, setError, setLocalCorners, setSession, startCornerOperation])
 
   // corners or a paper size set by hand are no longer the station's, so it must not carry on to the next capture
   const detachStation = useCallback(() => {
@@ -277,6 +274,7 @@ function usePhotoStations({
     finishCornerOperation,
     handleRedetectCorners,
     handleStationSelect,
+    loadStations,
     photoStationCount,
     photoStations,
     redetectingCorners,
@@ -289,6 +287,7 @@ function usePhotoStations({
     stationNotice,
     stationNoticeTone,
     stationSuggestionById,
+    stationsLoadFailed,
     startCornerOperation,
   }
 }
@@ -351,6 +350,7 @@ export default function TracePage() {
     finishCornerOperation,
     handleRedetectCorners,
     handleStationSelect,
+    loadStations,
     photoStationCount,
     photoStations,
     redetectingCorners,
@@ -363,6 +363,7 @@ export default function TracePage() {
     stationNotice,
     stationNoticeTone,
     stationSuggestionById,
+    stationsLoadFailed,
     startCornerOperation,
   } = usePhotoStations({
     enabled: photoStationsEnabled,
@@ -780,8 +781,11 @@ export default function TracePage() {
                       className="w-full h-9 px-2 rounded-[8px] bg-elevated border border-border-subtle text-sm text-text-primary focus:outline-none focus:border-accent"
                     >
                       <option value="">
-                        {photoStationCount > 0 ? 'No station' : 'No stations saved'}
+                        {photoStationCount > 0 ? 'No station' : stationsLoadFailed ? 'Stations unavailable' : 'No stations saved'}
                       </option>
+                      {activePhotoStationId && !photoStations.some((station) => station.id === activePhotoStationId) && (
+                        <option value={activePhotoStationId}>Station on this photo</option>
+                      )}
                       {photoStations.map((station) => {
                         const suggestion = stationSuggestionById.get(station.id)
                         const matched = Boolean(suggestion)
@@ -800,7 +804,23 @@ export default function TracePage() {
                       </div>
                     )}
 
-                    {photoStationCount === 0 && (
+                    {stationsLoadFailed && (
+                      <div role="alert" className="space-y-2">
+                        <p className={cn("text-xs leading-snug", theme === 'dark' ? 'text-amber-300' : 'text-amber-600')}>
+                          Photo stations could not be loaded.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={loadStations}
+                          disabled={processing || cornerOperationBusy}
+                          className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
+
+                    {photoStationCount === 0 && !stationsLoadFailed && (
                       <p className="text-xs text-text-muted">
                         Confirm the first setup, then save it for repeated phone photos.
                       </p>
