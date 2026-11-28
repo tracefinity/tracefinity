@@ -554,6 +554,49 @@ def test_upload_without_station_keeps_the_detected_sheet_and_no_station(tmp_path
     assert session.station_id is None
 
 
+STATION_AREA = {"x": 0.25, "y": 0, "width": 0.5, "height": 1}
+
+
+def test_upload_with_station_rejects_a_different_capture_area(tmp_path, monkeypatch):
+    client = _api_client(tmp_path, monkeypatch)
+    routes.get_photo_station_store("default").set("station-1", _square_station(capture_crop=STATION_AREA))
+    moved_area = {"x": 0.3, "y": 0, "width": 0.5, "height": 1}
+
+    resp = _upload_with_station(client, size=(200, 100), capture_crop=json.dumps(moved_area))
+
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "capture area differs from the photo station's"
+    session_store, _, _ = routes.get_stores("default")
+    assert session_store.all() == {}
+    assert list((tmp_path / "default" / "uploads").iterdir()) == []
+
+
+def test_upload_with_station_accepts_the_station_area_sent_back(tmp_path, monkeypatch):
+    client = _api_client(tmp_path, monkeypatch)
+    routes.get_photo_station_store("default").set("station-1", _square_station(capture_crop=STATION_AREA))
+    monkeypatch.setattr(routes.image_processor, "detect_paper_corners", lambda *_: STATION_CORNERS)
+
+    resp = _upload_with_station(client, size=(200, 100), capture_crop=json.dumps(STATION_AREA))
+
+    assert resp.status_code == 200
+    session_store, _, _ = routes.get_stores("default")
+    session = session_store.get(resp.json()["session_id"])
+    assert (session.original_image_width, session.original_image_height) == (100, 100)
+    assert session.station_id == "station-1"
+
+
+def test_upload_with_station_accepts_the_full_frame_when_the_station_has_no_area(tmp_path, monkeypatch):
+    client = _api_client(tmp_path, monkeypatch)
+    routes.get_photo_station_store("default").set("station-1", _square_station())
+    monkeypatch.setattr(routes.image_processor, "detect_paper_corners", lambda *_: STATION_CORNERS)
+    full_frame = {"x": 0, "y": 0, "width": 1, "height": 1}
+
+    resp = _upload_with_station(client, capture_crop=json.dumps(full_frame))
+
+    assert resp.status_code == 200
+    assert resp.json()["corner_source"] == "station"
+
+
 def test_upload_with_capture_crop_detects_on_cropped_image(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
 

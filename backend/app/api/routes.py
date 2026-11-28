@@ -201,6 +201,15 @@ def _is_full_capture_crop(crop: CaptureCrop | None) -> bool:
     )
 
 
+def _same_capture_crop(a: CaptureCrop | None, b: CaptureCrop | None) -> bool:
+    if _is_full_capture_crop(a) or _is_full_capture_crop(b):
+        return _is_full_capture_crop(a) and _is_full_capture_crop(b)
+    return all(
+        abs(getattr(a, field) - getattr(b, field)) <= CAPTURE_CROP_SIZE_TOLERANCE
+        for field in ("x", "y", "width", "height")
+    )
+
+
 def _parse_capture_crop(value: str | None) -> CaptureCrop | None:
     if not value:
         return None
@@ -858,6 +867,9 @@ async def upload_image(
             raise HTTPException(status_code=404, detail="photo station not found")
 
     requested_crop = _parse_capture_crop(capture_crop)
+    # a station's corners only fit the area they were saved with
+    if station and requested_crop is not None and not _same_capture_crop(requested_crop, station.capture_crop):
+        raise HTTPException(status_code=400, detail="capture area differs from the photo station's")
     applied_crop = requested_crop if requested_crop is not None else station.capture_crop if station else None
 
     ingest_crop = None if _is_full_capture_crop(applied_crop) else applied_crop
