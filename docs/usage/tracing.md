@@ -10,7 +10,7 @@ Paper detection uses a separate U2-Net Portable model that is always loaded alon
 
 ## Tracer backends
 
-The tracer model is configurable via the `TRACERS` environment variable. Multiple can be specified (comma-separated); the first is used by default.
+The tracer model is configurable via the `TRACERS` environment variable. Multiple can be specified (comma-separated); the first is used by default. Each browser then remembers the last tracer picked or used and starts on that one while it is still offered.
 
 `TRACERS` is the complete list when set; API keys do not add to it. When it is unset and `GOOGLE_API_KEY` or `OPENROUTER_API_KEY` is set, only `gemini` is offered, so set `TRACERS=gemini,isnet` to keep a local model alongside.
 
