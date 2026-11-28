@@ -62,9 +62,6 @@ type StateSetter<T> = (value: T | ((current: T) => T)) => void
 function usePhotoStations({
   enabled,
   sessionId,
-  requestedStationId,
-  hasCaptureStep,
-  stationWasAppliedOnUpload,
   session,
   paperSize,
   setSession,
@@ -74,9 +71,6 @@ function usePhotoStations({
 }: {
   enabled: boolean
   sessionId: string
-  requestedStationId: string | null
-  hasCaptureStep: boolean
-  stationWasAppliedOnUpload: boolean
   session: Session | null
   paperSize: PaperSize
   setSession: StateSetter<Session | null>
@@ -94,7 +88,8 @@ function usePhotoStations({
   const [reusingStationId, setReusingStationId] = useState<string | null>(null)
   const [redetectingCorners, setRedetectingCorners] = useState(false)
   const [activePhotoStationId, setActivePhotoStationId] = useState<string | null>(null)
-  const autoStationAppliedRef = useRef(false)
+  const adoptedSessionIdRef = useRef<string | null>(null)
+  const sessionNoticeShownRef = useRef(false)
   const cornerOperationInFlightRef = useRef(false)
   const [cornerOperationBusy, setCornerOperationBusy] = useState(false)
 
@@ -149,6 +144,13 @@ function usePhotoStations({
     return () => { cancelled = true }
   }, [enabled, sessionId])
 
+  const showStationResult = useCallback((suggestion: PhotoStationSuggestion) => {
+    const warned = suggestion.warnings.length > 0
+    sessionNoticeShownRef.current = true
+    setStationNoticeTone(warned ? 'warning' : 'success')
+    setStationNotice(warned ? suggestion.warnings.join(' ') : 'Station reused.')
+  }, [])
+
   const handleReuseStation = useCallback(async (stationId: string) => {
     if (!enabled || !startCornerOperation()) return
     setReusingStationId(stationId)
@@ -163,20 +165,20 @@ function usePhotoStations({
         ...current,
         corners: result.corners,
         paper_size: result.paper_size,
+        station_id: result.suggestion.station.id,
       } : current)
       setActivePhotoStationId(result.suggestion.station.id)
       setStationSuggestions((current) => current.map((suggestion) =>
         suggestion.station.id === result.suggestion.station.id ? result.suggestion : suggestion
       ))
-      setStationNoticeTone(result.suggestion.warnings.length > 0 ? 'warning' : 'success')
-      setStationNotice(result.suggestion.warnings.length > 0 ? result.suggestion.warnings.join(' ') : 'Station reused.')
+      showStationResult(result.suggestion)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'failed to reuse station')
     } finally {
       setReusingStationId(null)
       finishCornerOperation()
     }
-  }, [enabled, finishCornerOperation, sessionId, setError, setLocalCorners, setPaperSize, setSession, startCornerOperation])
+  }, [enabled, finishCornerOperation, sessionId, setError, setLocalCorners, setPaperSize, setSession, showStationResult, startCornerOperation])
 
   const handleStationSelect = useCallback((stationId: string) => {
     if (!enabled) return
@@ -195,20 +197,20 @@ function usePhotoStations({
     void handleReuseStation(stationId)
   }, [enabled, handleReuseStation, stationSuggestions])
 
+  // the session says which station's corners it holds; an address can be stale
   useEffect(() => {
-    if (!enabled) return
-    if (!requestedStationId || !hasCaptureStep || !stationWasAppliedOnUpload || !session || stationSuggestions.length === 0 || autoStationAppliedRef.current) return
-    const suggestion = stationSuggestions.find((item) => item.station.id === requestedStationId)
-    if (!suggestion) return
+    if (!enabled || !session || adoptedSessionIdRef.current === session.id) return
+    adoptedSessionIdRef.current = session.id
+    setActivePhotoStationId(session.station_id)
+  }, [enabled, session])
 
-    autoStationAppliedRef.current = true
-    setActivePhotoStationId(suggestion.station.id)
-
-    if (stationWasAppliedOnUpload) {
-      setStationNoticeTone('success')
-      setStationNotice('Station reused.')
-    }
-  }, [enabled, requestedStationId, hasCaptureStep, stationWasAppliedOnUpload, session, stationSuggestions])
+  const sessionStationId = session?.station_id ?? null
+  useEffect(() => {
+    if (!enabled || sessionNoticeShownRef.current || !sessionStationId) return
+    if (activePhotoStationId !== sessionStationId) return
+    const suggestion = stationSuggestions.find((item) => item.station.id === sessionStationId)
+    if (suggestion) showStationResult(suggestion)
+  }, [activePhotoStationId, enabled, sessionStationId, showStationResult, stationSuggestions])
 
   const handleRedetectCorners = useCallback(async () => {
     if (!enabled || !startCornerOperation()) return
@@ -223,6 +225,7 @@ function usePhotoStations({
         ...current,
         corners: result.corners,
         paper_size: current.paper_size || paperSize,
+        station_id: null,
       } : current)
       setActivePhotoStationId(null)
       setStationNoticeTone('success')
@@ -287,8 +290,6 @@ export default function TracePage() {
   const { theme } = useTheme()
   const sessionId = params.id as string
   const captureRequested = searchParams.get('capture') === '1'
-  const requestedStationId = searchParams.get('station')
-  const stationWasAppliedOnUpload = searchParams.get('stationApplied') === '1'
   const fromSaveAndNewLoop = searchParams.get('loop') === '1'
   const skipToSaveRequested = searchParams.get('skipToSave') === '1'
 
@@ -355,9 +356,6 @@ export default function TracePage() {
   } = usePhotoStations({
     enabled: photoStationsEnabled,
     sessionId,
-    requestedStationId,
-    hasCaptureStep,
-    stationWasAppliedOnUpload,
     session,
     paperSize,
     setSession,

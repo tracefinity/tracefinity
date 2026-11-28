@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import TracePage from './page'
 
 const mocks = vi.hoisted(() => ({
@@ -8,12 +8,18 @@ const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   listPhotoStations: vi.fn(),
   listPhotoStationSuggestions: vi.fn(),
+  push: vi.fn(),
+  saveToolsFromSession: vi.fn(),
   searchParams: new URLSearchParams(),
+  updatePolygons: vi.fn(),
 }))
+
+// the real router is one object for the life of the app
+const router = { push: mocks.push }
 
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 'session-1' }),
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => router,
   useSearchParams: () => mocks.searchParams,
 }))
 
@@ -25,11 +31,11 @@ vi.mock('@/lib/api', () => ({
   listPhotoStationSuggestions: mocks.listPhotoStationSuggestions,
   redetectCorners: vi.fn(),
   reusePhotoStationCorners: vi.fn(),
-  saveToolsFromSession: vi.fn(),
+  saveToolsFromSession: mocks.saveToolsFromSession,
   setCorners: vi.fn(),
   traceFromMask: vi.fn(),
   traceTools: vi.fn(),
-  updatePolygons: vi.fn(),
+  updatePolygons: mocks.updatePolygons,
   updateSession: vi.fn(),
 }))
 
@@ -44,14 +50,28 @@ window.matchMedia = vi.fn().mockReturnValue({
   removeEventListener: vi.fn(),
 }) as unknown as typeof window.matchMedia
 
-const tracedSession = {
+const stationCorners = [{ x: 10, y: 10 }, { x: 90, y: 10 }, { x: 90, y: 90 }, { x: 10, y: 90 }]
+
+const uploadedSession = {
   id: 'session-1',
-  original_image_path: null,
-  corrected_image_path: 'default/processed/session-1.jpg',
+  original_image_path: 'default/uploads/session-1.jpg',
+  original_image_width: 100,
+  original_image_height: 100,
+  capture_crop: null,
+  corrected_image_path: null,
   mask_image_path: null,
-  corners: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }],
+  corners: stationCorners,
+  detected_corners: stationCorners,
+  station_id: null as string | null,
   paper_size: 'a4',
   photo_warnings: null,
+  polygons: null,
+}
+
+const tracedSession = {
+  ...uploadedSession,
+  original_image_path: null,
+  corrected_image_path: 'default/processed/session-1.jpg',
   polygons: [{
     id: 'polygon-1',
     label: 'hacksaw',
@@ -59,6 +79,37 @@ const tracedSession = {
     finger_holes: [],
     interior_rings: [],
   }],
+}
+
+function station(id: string, name: string) {
+  return {
+    id,
+    name,
+    image_width: 100,
+    image_height: 100,
+    image_path: null,
+    capture_crop: null,
+    paper_size: 'a4',
+    corners: stationCorners,
+    created_at: null,
+    updated_at: null,
+    last_used_at: null,
+  }
+}
+
+const desk = station('station-1', 'Desk station')
+const bench = station('station-2', 'Bench station')
+
+function suggestion(of: ReturnType<typeof station>, warnings: string[] = []) {
+  return {
+    station: of,
+    match_status: 'exact',
+    width_delta_percent: 0,
+    height_delta_percent: 0,
+    max_corner_drift_px: 0,
+    max_corner_drift_percent: 0,
+    warnings,
+  }
 }
 
 function keys(photoStations: boolean) {
@@ -74,20 +125,35 @@ function keys(photoStations: boolean) {
 async function renderSaveStep(photoStations: boolean, query: string) {
   mocks.searchParams = new URLSearchParams(query)
   mocks.getAvailableKeys.mockResolvedValue(keys(photoStations))
+  mocks.getSession.mockResolvedValue(tracedSession)
   render(<TracePage />)
   await screen.findByRole('heading', { name: 'Select Tools' })
 }
 
+async function renderCornersStep(session: typeof uploadedSession, query = 'capture=1') {
+  mocks.searchParams = new URLSearchParams(query)
+  mocks.getSession.mockResolvedValue(session)
+  render(<TracePage />)
+  await screen.findByRole('heading', { name: 'Adjust Corners' })
+  const select = await screen.findByRole('combobox')
+  await waitFor(() => expect(select.querySelectorAll('option')).toHaveLength(3))
+  return select as HTMLSelectElement
+}
+
+beforeEach(() => {
+  mocks.searchParams = new URLSearchParams()
+  mocks.getAvailableKeys.mockReset().mockResolvedValue(keys(true))
+  mocks.getSession.mockReset().mockResolvedValue(tracedSession)
+  mocks.listPhotoStations.mockReset().mockResolvedValue([])
+  mocks.listPhotoStationSuggestions.mockReset().mockResolvedValue({ suggestions: [], station_count: 0 })
+  mocks.push.mockReset()
+  mocks.saveToolsFromSession.mockReset().mockResolvedValue({})
+  mocks.updatePolygons.mockReset().mockResolvedValue({})
+})
+
+afterEach(cleanup)
+
 describe('trace editor capture controls', () => {
-  beforeEach(() => {
-    mocks.getSession.mockReset().mockResolvedValue(tracedSession)
-    mocks.getAvailableKeys.mockReset()
-    mocks.listPhotoStations.mockReset().mockResolvedValue([])
-    mocks.listPhotoStationSuggestions.mockReset().mockResolvedValue({ suggestions: [], station_count: 0 })
-  })
-
-  afterEach(cleanup)
-
   it('has no capture step or save-and-new loop while photo stations are off', async () => {
     await renderSaveStep(false, 'capture=1')
 
@@ -109,5 +175,56 @@ describe('trace editor capture controls', () => {
 
     expect(screen.queryByText('Capture')).toBeNull()
     expect(screen.getByRole('button', { name: 'Save and New' })).toBeTruthy()
+  })
+})
+
+describe('trace editor applied station', () => {
+  beforeEach(() => {
+    mocks.listPhotoStations.mockResolvedValue([desk, bench])
+    mocks.listPhotoStationSuggestions.mockResolvedValue({
+      suggestions: [suggestion(desk), suggestion(bench)],
+      station_count: 2,
+    })
+  })
+
+  it('selects the station the session holds, whatever the address names', async () => {
+    const select = await renderCornersStep(
+      { ...uploadedSession, station_id: 'station-1' },
+      'capture=1&station=station-2&stationApplied=1',
+    )
+
+    await waitFor(() => expect(select.value).toBe('station-1'))
+    expect(await screen.findByText('Station reused.')).toBeTruthy()
+  })
+
+  it('selects no station when the session holds none, whatever the address names', async () => {
+    const select = await renderCornersStep(uploadedSession, 'capture=1&station=station-1&stationApplied=1')
+
+    expect(select.value).toBe('')
+    expect(screen.queryByText('Station reused.')).toBeNull()
+  })
+
+  it('shows what the server found wrong with the applied station', async () => {
+    mocks.listPhotoStationSuggestions.mockResolvedValue({
+      suggestions: [suggestion(desk, ['Detected paper corners differ from this station.']), suggestion(bench)],
+      station_count: 2,
+    })
+
+    await renderCornersStep({ ...uploadedSession, station_id: 'station-1' })
+
+    expect(await screen.findByText('Detected paper corners differ from this station.')).toBeTruthy()
+    expect(screen.queryByText('Station reused.')).toBeNull()
+  })
+
+  it('returns to capture with the station the session holds after Save and New', async () => {
+    mocks.getSession.mockResolvedValue({ ...tracedSession, station_id: 'station-1' })
+    mocks.searchParams = new URLSearchParams('capture=1&skipToSave=1&station=station-2&stationApplied=1')
+    render(<TracePage />)
+    const saveAndNew = await screen.findByRole('button', { name: 'Save and New' })
+    await waitFor(() => expect((saveAndNew as HTMLButtonElement).disabled).toBe(false))
+
+    fireEvent.click(saveAndNew)
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/trace?station=station-1&loop=1'))
   })
 })

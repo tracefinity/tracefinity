@@ -230,18 +230,15 @@ function CapturePageContent() {
 
   const canSkipToSave = fromSaveAndNewLoop && Boolean(stationId && preferredTracer)
 
-  function traceParams(stationId: string | null, skipToSave = false) {
+  // the editor reads the applied station from the session, so the address only carries the flow
+  function editorPath(sessionId: string, skipToSave = false) {
     const params = new URLSearchParams({ capture: '1' })
-    if (stationId) {
-      params.set('station', stationId)
-      params.set('stationApplied', '1')
-    }
     if (fromSaveAndNewLoop) params.set('loop', '1')
     if (skipToSave) params.set('skipToSave', '1')
-    return params
+    return `/trace/${sessionId}?${params.toString()}`
   }
 
-  async function processSessionToSave(sessionId: string, stationId: string) {
+  async function processSessionToSave(sessionId: string) {
     if (!preferredTracer) throw new Error('Select a tracer before using Skip to Save.')
 
     setQuickStatus('Preparing corners...')
@@ -263,7 +260,7 @@ function CapturePageContent() {
 
     setQuickStatus('Opening Save...')
     stopCamera()
-    router.push(`/trace/${sessionId}?${traceParams(stationId, true).toString()}`)
+    router.push(editorPath(sessionId, true))
   }
 
   async function uploadFile(file: File, skipToSave = false) {
@@ -280,18 +277,12 @@ function CapturePageContent() {
         if (!appliedStationId || result.corner_source !== 'station') {
           throw new Error('The selected station could not be reused for this photo.')
         }
-        await processSessionToSave(result.session_id, appliedStationId)
+        await processSessionToSave(result.session_id)
         return
       }
 
-      const params = new URLSearchParams({ capture: '1' })
-      if (appliedStationId) {
-        params.set('station', appliedStationId)
-        params.set('stationApplied', result.corner_source === 'station' ? '1' : '0')
-      }
-      if (fromSaveAndNewLoop) params.set('loop', '1')
       stopCamera()
-      router.push(`/trace/${result.session_id}?${params.toString()}`)
+      router.push(editorPath(result.session_id))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'upload failed')
     } finally {
