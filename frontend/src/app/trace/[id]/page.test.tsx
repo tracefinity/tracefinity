@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import TracePage from './page'
 
 const mocks = vi.hoisted(() => ({
@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   listPhotoStationSuggestions: vi.fn(),
   movedCorners: [{ x: 10, y: 10 }, { x: 90, y: 10 }, { x: 93, y: 90 }, { x: 10, y: 90 }],
   push: vi.fn(),
+  redetectCorners: vi.fn(),
+  reusePhotoStationCorners: vi.fn(),
   saveToolsFromSession: vi.fn(),
   searchParams: new URLSearchParams(),
   setCorners: vi.fn(),
@@ -32,8 +34,8 @@ vi.mock('@/lib/api', () => ({
   getSession: mocks.getSession,
   listPhotoStations: mocks.listPhotoStations,
   listPhotoStationSuggestions: mocks.listPhotoStationSuggestions,
-  redetectCorners: vi.fn(),
-  reusePhotoStationCorners: vi.fn(),
+  redetectCorners: mocks.redetectCorners,
+  reusePhotoStationCorners: mocks.reusePhotoStationCorners,
   saveToolsFromSession: mocks.saveToolsFromSession,
   setCorners: mocks.setCorners,
   traceFromMask: vi.fn(),
@@ -163,6 +165,8 @@ beforeEach(() => {
   mocks.listPhotoStations.mockReset().mockResolvedValue([])
   mocks.listPhotoStationSuggestions.mockReset().mockResolvedValue({ suggestions: [], station_count: 0 })
   mocks.push.mockReset()
+  mocks.redetectCorners.mockReset()
+  mocks.reusePhotoStationCorners.mockReset()
   mocks.saveToolsFromSession.mockReset().mockResolvedValue({})
   mocks.setCorners.mockReset().mockResolvedValue({
     corrected_image_url: '/storage/default/processed/session-1.jpg',
@@ -400,5 +404,94 @@ describe('trace editor station accessibility', () => {
 
     const notice = await screen.findByText('Station reused.')
     expect(notice.className).toContain(colour)
+  })
+})
+
+describe('trace editor station controls', () => {
+  const benchCorners = [{ x: 20, y: 20 }, { x: 80, y: 20 }, { x: 80, y: 80 }, { x: 20, y: 80 }]
+  const benchReuse = {
+    corners: benchCorners,
+    paper_size: 'letter',
+    suggestion: suggestion(bench, ['Detected paper corners differ from this station.']),
+  }
+
+  beforeEach(() => {
+    mocks.listPhotoStations.mockResolvedValue([desk, bench])
+    mocks.listPhotoStationSuggestions.mockResolvedValue({
+      suggestions: [suggestion(desk), suggestion(bench)],
+      station_count: 2,
+    })
+  })
+
+  it('applies the picked station, shows what the server says about it and submits its corners', async () => {
+    mocks.reusePhotoStationCorners.mockResolvedValue(benchReuse)
+    const select = await renderCornersStep(uploadedSession)
+
+    fireEvent.change(select, { target: { value: 'station-2' } })
+
+    expect(await screen.findByText('Detected paper corners differ from this station.')).toBeTruthy()
+    expect(mocks.reusePhotoStationCorners).toHaveBeenCalledWith('session-1', 'station-2')
+    expect(select.value).toBe('station-2')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    await waitFor(() => expect(mocks.setCorners).toHaveBeenCalledWith('session-1', benchCorners, 'letter', null))
+  })
+
+  it('redetects the corners and lets go of the station', async () => {
+    mocks.redetectCorners.mockResolvedValue({ corners: mocks.movedCorners })
+    const select = await renderCornersStep({ ...uploadedSession, station_id: 'station-1' })
+    await waitFor(() => expect(select.value).toBe('station-1'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Redetect Corners' }))
+
+    expect(await screen.findByText('Corners redetected.')).toBeTruthy()
+    expect(select.value).toBe('')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    await waitFor(() => expect(mocks.setCorners).toHaveBeenCalledWith('session-1', mocks.movedCorners, 'a4', null))
+  })
+
+  it('saves the confirmed setup as a station and takes it to the next capture', async () => {
+    mocks.setCorners.mockResolvedValue({
+      corrected_image_url: '/storage/default/processed/session-1.jpg',
+      scale_factor: 1,
+      warnings: [],
+      station: station('station-3', 'Bench two'),
+    })
+    await renderCornersStep(uploadedSession)
+
+    fireEvent.click(screen.getByLabelText('Save Station'))
+    fireEvent.change(screen.getByLabelText('Station name'), { target: { value: 'Bench two' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'All' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save and New' }))
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/trace?station=station-3&loop=1'))
+    expect(mocks.setCorners).toHaveBeenCalledWith('session-1', stationCorners, 'a4', 'Bench two')
+  })
+
+  it('holds Redetect, the station select and Continue while a station is being applied', async () => {
+    let finishReuse: (result: typeof benchReuse) => void = () => {}
+    mocks.reusePhotoStationCorners.mockReturnValue(new Promise((resolve) => {
+      finishReuse = resolve
+    }))
+    const select = await renderCornersStep(uploadedSession)
+    const redetect = screen.getByRole('button', { name: 'Redetect Corners' }) as HTMLButtonElement
+    const proceed = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement
+
+    fireEvent.change(select, { target: { value: 'station-2' } })
+
+    await screen.findByText('Reusing station...')
+    expect([redetect.disabled, select.disabled, proceed.disabled]).toEqual([true, true, true])
+
+    await act(async () => {
+      finishReuse(benchReuse)
+    })
+
+    await waitFor(() => expect([redetect.disabled, select.disabled, proceed.disabled]).toEqual([false, false, false]))
+    expect(mocks.redetectCorners).not.toHaveBeenCalled()
+    expect(mocks.setCorners).not.toHaveBeenCalled()
   })
 })

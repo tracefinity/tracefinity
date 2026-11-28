@@ -163,6 +163,40 @@ describe('capture workflow races', () => {
     expect(stop).toHaveBeenCalledTimes(1)
   })
 
+  it('stops a camera stream that arrives after the camera was handed over', async () => {
+    const live = fakeMediaStream()
+    const late = fakeMediaStream()
+    let deliverLate: (stream: MediaStream) => void = () => {}
+    mocks.getUserMedia
+      .mockResolvedValueOnce(live.stream)
+      .mockReturnValueOnce(new Promise<MediaStream>((resolve) => {
+        deliverLate = resolve
+      }))
+    mocks.uploadImage.mockResolvedValue({
+      session_id: 'session-1',
+      corner_source: 'detected',
+      station_id: null,
+      station_suggestion: null,
+    })
+    encodeFramesAtOnce()
+
+    render(<CapturePage />)
+    const capture = await readyButton(/^Capture$/)
+    fireEvent.click(screen.getByRole('button', { name: 'Restart camera' }))
+    await waitFor(() => expect(mocks.getUserMedia).toHaveBeenCalledTimes(2))
+
+    // the capture goes to the editor while the restart is still waiting for its stream
+    fireEvent.click(capture)
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      deliverLate(late.stream)
+      await Promise.resolve()
+    })
+
+    expect(late.stop).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('video')).toBeNull()
+  })
+
   it('encodes and uploads only one frame for a double click', async () => {
     mocks.uploadImage.mockResolvedValue({
       session_id: 'session-1',
