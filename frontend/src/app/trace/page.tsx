@@ -242,20 +242,18 @@ function CapturePageContent() {
     if (!preferredTracer) throw new Error('Select a tracer before using Skip to Save.')
 
     setQuickStatus('Preparing corners...')
-    let session = await getSession(sessionId)
-
-    if (!session.corrected_image_path) {
-      if (!session.corners || session.corners.length !== 4 || !session.paper_size) {
-        throw new Error('Station corners were not applied to this photo.')
-      }
-      setQuickStatus('Correcting photo...')
-      await setCorners(sessionId, session.corners, session.paper_size)
-      session = await getSession(sessionId)
+    const session = await getSession(sessionId)
+    if (!session.corners || session.corners.length !== 4 || !session.paper_size) {
+      throw new Error('Station corners were not applied to this photo.')
     }
+    setQuickStatus('Correcting photo...')
+    await setCorners(sessionId, session.corners, session.paper_size)
 
-    if (!session.polygons || session.polygons.length === 0) {
-      setQuickStatus('Tracing tools...')
-      await traceTools(sessionId, 'google', undefined, preferredTracer)
+    setQuickStatus('Tracing tools...')
+    const traced = await traceTools(sessionId, 'google', undefined, preferredTracer)
+    if (traced.polygons.length === 0) {
+      // Save has nothing to offer; the camera is still live, so say it here
+      throw new Error('No tools were found in that photo. Check the sheet and capture again.')
     }
 
     setQuickStatus('Opening Save...')

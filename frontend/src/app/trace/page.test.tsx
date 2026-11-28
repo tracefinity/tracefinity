@@ -435,4 +435,19 @@ describe('Skip to Save', () => {
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/trace/session-1?capture=1&loop=1'))
     expect(mocks.setCorners).not.toHaveBeenCalled()
   })
+
+  it('stays on the capture page and says so when the trace finds no tools', async () => {
+    mocks.uploadImage.mockResolvedValue(stationUpload())
+    mocks.traceTools.mockResolvedValue({ polygons: [], mask_url: null })
+    const { stop, stream } = fakeMediaStream()
+    mocks.getUserMedia.mockResolvedValue(stream)
+
+    render(<CapturePage />)
+    fireEvent.click(await readyButton(/^Skip to Save$/))
+
+    await screen.findByText('No tools were found in that photo. Check the sheet and capture again.')
+    expect(mocks.push).not.toHaveBeenCalled()
+    expect(stop).not.toHaveBeenCalled()
+    expect((screen.getByRole('button', { name: /^Skip to Save$/ }) as HTMLButtonElement).disabled).toBe(false)
+  })
 })
