@@ -171,7 +171,11 @@ function CapturePageContent() {
     void checkAvailability()
   }, [checkAvailability])
 
-  const stationId = selectedStationId
+  // an address can outlive the station it names
+  const stationGone = stationsStatus === 'ready'
+    && selectedStationId !== null
+    && !stations.some((station) => station.id === selectedStationId)
+  const stationId = stationGone ? null : selectedStationId
 
   useEffect(() => {
     if (!stationId) {
@@ -459,6 +463,11 @@ function CapturePageContent() {
                   >
                     Retry
                   </button>
+                </div>
+              )}
+              {stationGone && (
+                <div role="status" className="mt-2">
+                  <Alert variant="warning">The photo station in this link no longer exists.</Alert>
                 </div>
               )}
               {stationId && stationsStatus !== 'failed' && (

@@ -288,4 +288,21 @@ describe('capture page station list', () => {
     expect(screen.queryByText(/Photo stations could not be loaded\./)).toBeNull()
     expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('station-1')
   })
+
+  it('stops using a station from the address that no longer exists and says so', async () => {
+    mocks.searchParams = new URLSearchParams('station=gone&loop=1')
+    mocks.listPhotoStations.mockResolvedValue([deskStation])
+
+    render(<CapturePage />)
+    const capture = await readyButton(/^Capture$/)
+
+    await screen.findByText('The photo station in this link no longer exists.')
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('')
+    expect(screen.queryByRole('button', { name: /^Skip to Save$/ })).toBeNull()
+
+    fireEvent.click(capture)
+
+    await waitFor(() => expect(mocks.uploadImage).toHaveBeenCalledTimes(1))
+    expect(mocks.uploadImage.mock.calls[0][1]).toBeNull()
+  })
 })
