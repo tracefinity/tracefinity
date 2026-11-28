@@ -49,11 +49,10 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 
 COPY backend/ ./backend/
 
-# frontend (built)
-COPY --from=frontend-build /frontend/.next ./.next
+# frontend: standalone build, which leaves out .next/static and public
+COPY --from=frontend-build /frontend/.next/standalone ./
+COPY --from=frontend-build /frontend/.next/static ./.next/static
 COPY --from=frontend-build /frontend/public ./public
-COPY --from=frontend-build /frontend/package.json ./
-COPY --from=frontend-build /frontend/node_modules ./node_modules
 
 # storage directory
 RUN mkdir -p /app/storage/uploads /app/storage/processed /app/storage/outputs
@@ -105,7 +104,7 @@ RUN sed -i 's|pid /run/nginx.pid;|pid /tmp/nginx/nginx.pid;|' /etc/nginx/nginx.c
     sed -i 's|^user .*;|user tracefinity;|' /etc/nginx/nginx.conf && \
     grep -q '^user tracefinity;$' /etc/nginx/nginx.conf
 
-# supervisor config
+# supervisor config. server.js binds $HOSTNAME, which docker sets to the container id
 COPY <<SUPERVISOR_EOF /etc/supervisor/conf.d/tracefinity.conf
 [supervisord]
 nodaemon=true
@@ -134,9 +133,9 @@ stderr_logfile=/dev/stderr
 stderr_logfile_maxbytes=0
 
 [program:frontend]
-command=node_modules/.bin/next start
+command=node server.js
 directory=/app
-environment=PORT="3001",BACKEND_URL="http://127.0.0.1:8000"
+environment=PORT="3001",HOSTNAME="127.0.0.1"
 autostart=true
 autorestart=true
 stdout_logfile=/dev/stdout
