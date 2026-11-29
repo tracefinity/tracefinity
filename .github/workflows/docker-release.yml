@@ -75,6 +75,9 @@ jobs:
           docker run --rm --network none -e PUID=99 -e PGID=100 tracefinity-smoke python /app/tests/test_nginx_uploads.py
           docker run --rm --network none --user 12345:12345 tracefinity-smoke python /app/tests/test_nginx_uploads.py
 
+      - name: Smoke test boot
+        run: .github/scripts/boot-check.sh tracefinity-smoke
+
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
