@@ -27,11 +27,12 @@ export default function ToolPage() {
   const [showSourceImage, setShowSourceImage] = useState(false)
   const [sourceImageOpacity, setSourceImageOpacity] = useState(0.45)
 
+  const imageContext = tool?.image_context
   const sourceImageContext = useMemo(
-    () => tool?.image_context
-      ? { ...tool.image_context, image_url: getImageUrl(tool.image_context.image_url) }
+    () => imageContext
+      ? { ...imageContext, image_url: getImageUrl(imageContext.image_url) }
       : null,
-    [tool?.image_context]
+    [imageContext]
   )
 
   const handleImageTransformChange = useCallback((transform: AffineMatrix) => {
