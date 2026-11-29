@@ -10,6 +10,7 @@ on:
       - frontend/pnpm-lock.yaml
       - frontend/next.config.js
       - .github/workflows/image-scan.yml
+      - .github/scripts/install-trivy.sh
   push:
     branches: [main]
     paths:
@@ -20,6 +21,7 @@ on:
       - frontend/pnpm-lock.yaml
       - frontend/next.config.js
       - .github/workflows/image-scan.yml
+      - .github/scripts/install-trivy.sh
   schedule:
     - cron: '23 5 * * *'
   workflow_dispatch:
@@ -30,6 +32,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  TRIVY_CACHE_DIR: .cache/trivy
+  TRIVY_NO_PROGRESS: 'true'
+  TRIVY_SCANNERS: vuln
+  TRIVY_PKG_TYPES: os,library
+
 jobs:
   built-image:
     if: github.event_name != 'schedule'
@@ -38,6 +46,8 @@ jobs:
     permissions:
       contents: read
       security-events: write
+    env:
+      IMAGE: tracefinity-image-scan
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,10 +66,13 @@ jobs:
           context: .
           platforms: linux/amd64
           load: true
-          tags: tracefinity-image-scan
+          tags: ${{ env.IMAGE }}
           build-args: |
             OS_PACKAGES_REFRESH=${{ github.run_id }}-${{ github.run_attempt }}
           cache-from: type=gha
+
+      - name: Install Trivy
+        run: .github/scripts/install-trivy.sh
 
       - name: Date for the Trivy DB cache
         id: date
@@ -76,18 +89,9 @@ jobs:
           restore-keys: trivy-db-
 
       - name: Scan image to SARIF
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          version: v0.76.2
-          cache: false
-          image-ref: tracefinity-image-scan
-          scanners: vuln
-          vuln-type: os,library
-          severity: HIGH,CRITICAL
-          limit-severities-for-sarif: true
-          format: sarif
-          output: trivy-built-image.sarif
-          timeout: 15m
+        run: >-
+          trivy image --timeout 15m --severity HIGH,CRITICAL
+          --format sarif --output trivy-built-image.sarif "$IMAGE"
 
       # saved before the gate so a failing run still caches the db
       - name: Save Trivy DB
@@ -101,20 +105,9 @@ jobs:
 
       # detailed mode leaves out the summary row for every clean package
       - name: Scan image to a table
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_SKIP_DB_UPDATE: 'true'
-          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
-          TRIVY_TABLE_MODE: detailed
-        with:
-          skip-setup-trivy: true
-          cache: false
-          image-ref: tracefinity-image-scan
-          scanners: vuln
-          vuln-type: os,library
-          severity: HIGH,CRITICAL
-          format: table
-          output: trivy-built-image.txt
+        run: >-
+          trivy image --skip-db-update --skip-java-db-update --table-mode detailed
+          --severity HIGH,CRITICAL --format table --output trivy-built-image.txt "$IMAGE"
 
       - name: Add table to job summary
         run: |
@@ -136,20 +129,9 @@ jobs:
           category: trivy-built-image
 
       - name: Fail on fixable CRITICAL
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_SKIP_DB_UPDATE: 'true'
-          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
-          TRIVY_TABLE_MODE: detailed
-        with:
-          skip-setup-trivy: true
-          cache: false
-          image-ref: tracefinity-image-scan
-          scanners: vuln
-          vuln-type: os,library
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: 1
+        run: >-
+          trivy image --skip-db-update --skip-java-db-update --table-mode detailed
+          --severity CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
 
   released-image:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -167,6 +149,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install Trivy
+        run: .github/scripts/install-trivy.sh
+
       - name: Date for the Trivy DB cache
         id: date
         run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
@@ -182,18 +167,9 @@ jobs:
           restore-keys: trivy-db-
 
       - name: Scan image to SARIF
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          version: v0.76.2
-          cache: false
-          image-ref: ${{ env.IMAGE }}
-          scanners: vuln
-          vuln-type: os,library
-          severity: HIGH,CRITICAL
-          limit-severities-for-sarif: true
-          format: sarif
-          output: trivy-released-image.sarif
-          timeout: 15m
+        run: >-
+          trivy image --timeout 15m --severity HIGH,CRITICAL
+          --format sarif --output trivy-released-image.sarif "$IMAGE"
 
       - name: Save Trivy DB
         if: steps.trivy-db.outputs.cache-hit != 'true'
@@ -205,20 +181,9 @@ jobs:
           key: trivy-db-${{ steps.date.outputs.date }}
 
       - name: Scan image to a table
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_SKIP_DB_UPDATE: 'true'
-          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
-          TRIVY_TABLE_MODE: detailed
-        with:
-          skip-setup-trivy: true
-          cache: false
-          image-ref: ${{ env.IMAGE }}
-          scanners: vuln
-          vuln-type: os,library
-          severity: HIGH,CRITICAL
-          format: table
-          output: trivy-released-image.txt
+        run: >-
+          trivy image --skip-db-update --skip-java-db-update --table-mode detailed
+          --severity HIGH,CRITICAL --format table --output trivy-released-image.txt "$IMAGE"
 
       - name: Add table to job summary
         run: |
@@ -240,17 +205,6 @@ jobs:
           category: trivy-released-image
 
       - name: Fail on fixable CRITICAL
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_SKIP_DB_UPDATE: 'true'
-          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
-          TRIVY_TABLE_MODE: detailed
-        with:
-          skip-setup-trivy: true
-          cache: false
-          image-ref: ${{ env.IMAGE }}
-          scanners: vuln
-          vuln-type: os,library
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: 1
+        run: >-
+          trivy image --skip-db-update --skip-java-db-update --table-mode detailed
+          --severity CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
