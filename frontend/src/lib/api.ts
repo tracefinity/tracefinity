@@ -57,13 +57,15 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL === ''
 const AUTH_PAGES = ['/login', '/setup']
 
 // object seam so tests can observe the redirect; jsdom's window.location
-// is unforgeable and cannot be stubbed directly
+// is unforgeable and cannot be stubbed directly. all three are full page
+// loads on purpose, so every cached query restarts after an auth change
 export const navigation = {
   toLogin() {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full load on purpose
     window.location.assign('/login')
   },
-  // full navigation on auth changes so every cached query restarts
   toHome() {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full load on purpose
     window.location.assign('/')
   },
   // destination has already been checked by the login server page
