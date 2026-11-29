@@ -403,36 +403,35 @@ export default function HomePage() {
   }
 
   useEffect(() => {
-    loadData()
-  }, [])
+    async function loadData() {
+      const [toolsResult, binsResult, projectsResult, keysResult] = await Promise.allSettled([
+        listTools(),
+        listBins(),
+        listProjects(),
+        getAvailableKeys(),
+      ])
 
-  async function loadData() {
-    const [toolsResult, binsResult, projectsResult, keysResult] = await Promise.allSettled([
-      listTools(),
-      listBins(),
-      listProjects(),
-      getAvailableKeys(),
-    ])
+      if (toolsResult.status === 'fulfilled') setToolsList(toolsResult.value)
+      if (binsResult.status === 'fulfilled') setBinsList(binsResult.value)
+      if (projectsResult.status === 'fulfilled') setProjectsList(projectsResult.value)
 
-    if (toolsResult.status === 'fulfilled') setToolsList(toolsResult.value)
-    if (binsResult.status === 'fulfilled') setBinsList(binsResult.value)
-    if (projectsResult.status === 'fulfilled') setProjectsList(projectsResult.value)
+      const stationsEnabled = keysResult.status === 'fulfilled' && keysResult.value.photo_stations
+      setPhotoStationsEnabled(stationsEnabled)
 
-    const stationsEnabled = keysResult.status === 'fulfilled' && keysResult.value.photo_stations
-    setPhotoStationsEnabled(stationsEnabled)
-
-    if (stationsEnabled) {
-      try {
-        setStationsList(await listPhotoStations())
-      } catch {
+      if (stationsEnabled) {
+        try {
+          setStationsList(await listPhotoStations())
+        } catch {
+          setStationsList([])
+        }
+      } else {
         setStationsList([])
       }
-    } else {
-      setStationsList([])
-    }
 
-    setLoading(false)
-  }
+      setLoading(false)
+    }
+    loadData()
+  }, [])
 
   async function handleUpload(file: File) {
     setUploading(true)
