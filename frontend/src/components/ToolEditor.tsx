@@ -79,8 +79,7 @@ export function ToolEditor({ points, fingerHoles, interiorRings, smoothed, smoot
   const [simplifyLevel, setSimplifyLevel] = useState(1)
   const simplifyLevelRef = useRef(1)
   // session-scoped "most accurate available" reference the slider re-derives from
-  const baseRef = useRef<Point[] | null>(null)
-  if (baseRef.current === null && points.length > 0) baseRef.current = points
+  const baseRef = useRef<Point[] | null>(points.length > 0 ? points : null)
   const pointsRef = useRef(points)
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })

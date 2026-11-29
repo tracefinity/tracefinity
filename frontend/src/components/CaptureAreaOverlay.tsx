@@ -25,6 +25,21 @@ function clampArea(nextArea: CaptureCrop): CaptureCrop {
   }
 }
 
+function ResizeHandle({ mode, className, onStart }: {
+  mode: DragMode
+  className: string
+  onStart: (mode: DragMode, event: ReactPointerEvent) => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={`Resize capture area ${mode}`}
+      onPointerDown={(event) => onStart(mode, event)}
+      className={`absolute w-5 h-5 rounded-full bg-surface border-2 border-accent pointer-events-auto touch-none ${className}`}
+    />
+  )
+}
+
 export function CaptureAreaOverlay({ area, editing, containerRef, onChange }: Props) {
   const dragRef = useRef<{
     mode: DragMode
@@ -42,16 +57,14 @@ export function CaptureAreaOverlay({ area, editing, containerRef, onChange }: Pr
     }
   }, [containerRef])
 
-  function startDrag(mode: DragMode) {
-    return (event: ReactPointerEvent) => {
-      if (!editing) return
-      const point = pointerToUnit(event.clientX, event.clientY)
-      if (!point) return
-      event.preventDefault()
-      event.stopPropagation()
-      dragRef.current = { mode, startX: point.x, startY: point.y, startCrop: area }
-      event.currentTarget.setPointerCapture?.(event.pointerId)
-    }
+  function startDrag(mode: DragMode, event: ReactPointerEvent) {
+    if (!editing) return
+    const point = pointerToUnit(event.clientX, event.clientY)
+    if (!point) return
+    event.preventDefault()
+    event.stopPropagation()
+    dragRef.current = { mode, startX: point.x, startY: point.y, startCrop: area }
+    event.currentTarget.setPointerCapture?.(event.pointerId)
   }
 
   useEffect(() => {
@@ -127,7 +140,7 @@ export function CaptureAreaOverlay({ area, editing, containerRef, onChange }: Pr
         style={{ left: `${(area.x + area.width) * 100}%`, top: `${area.y * 100}%`, right: 0, height: `${area.height * 100}%` }}
       />
       <div
-        onPointerDown={startDrag('move')}
+        onPointerDown={(event) => startDrag('move', event)}
         className={`absolute border-2 border-accent ${editing ? 'pointer-events-auto cursor-move touch-none' : ''}`}
         style={{
           left: `${area.x * 100}%`,
@@ -142,13 +155,7 @@ export function CaptureAreaOverlay({ area, editing, containerRef, onChange }: Pr
           ['se', 'right-0 bottom-0 translate-x-1/2 translate-y-1/2 cursor-nwse-resize'],
           ['sw', 'left-0 bottom-0 -translate-x-1/2 translate-y-1/2 cursor-nesw-resize'],
         ] as const).map(([mode, className]) => (
-          <button
-            key={mode}
-            type="button"
-            aria-label={`Resize capture area ${mode}`}
-            onPointerDown={startDrag(mode)}
-            className={`absolute w-5 h-5 rounded-full bg-surface border-2 border-accent pointer-events-auto touch-none ${className}`}
-          />
+          <ResizeHandle key={mode} mode={mode} className={className} onStart={startDrag} />
         ))}
       </div>
     </div>

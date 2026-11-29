@@ -60,6 +60,7 @@ export default function BinPage() {
   const [warning, setWarning] = useState<string | null>(null)
   const generateTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const lastGenerateRef = useRef<string>('')
+  const [generatedKey, setGeneratedKey] = useState('')
   const generatingRef = useRef(false)
   const abortRef = useRef<AbortController | null>(null)
   const doGenerateRef = useRef<() => void>(() => {})
@@ -214,6 +215,7 @@ export default function BinPage() {
       setSplitCount(result.split_count || 1)
       setStlVersion(v => v + 1)
       setWarning(result.warning || null)
+      setGeneratedKey(key)
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return
       if (abortRef.current === controller) lastGenerateRef.current = ''
@@ -446,7 +448,7 @@ export default function BinPage() {
   const binH = config.grid_y * GRID_UNIT
   const effectiveRimUnits = config.stacking_lip ? config.rim_units : 0
   const hasExports = !gridLimitError && !saving && !generating
-    && generationKey === lastGenerateRef.current
+    && generationKey === generatedKey
     && (stlUrl || zipUrl || threemfUrl || insertStlUrl)
 
   return (
