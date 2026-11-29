@@ -11,6 +11,7 @@ on:
       - frontend/next.config.js
       - .github/workflows/image-scan.yml
       - .github/scripts/install-trivy.sh
+      - .github/scripts/boot-check.sh
   push:
     branches: [main]
     paths:
@@ -22,6 +23,7 @@ on:
       - frontend/next.config.js
       - .github/workflows/image-scan.yml
       - .github/scripts/install-trivy.sh
+      - .github/scripts/boot-check.sh
   schedule:
     - cron: '23 5 * * *'
   workflow_dispatch:
@@ -70,6 +72,9 @@ jobs:
           build-args: |
             OS_PACKAGES_REFRESH=${{ github.run_id }}-${{ github.run_attempt }}
           cache-from: type=gha
+
+      - name: Boot image
+        run: .github/scripts/boot-check.sh "$IMAGE"
 
       - name: Install Trivy
         run: .github/scripts/install-trivy.sh
