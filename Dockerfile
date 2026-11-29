@@ -30,7 +30,6 @@ RUN apt-get update && \
     libxrender1 \
     nginx \
     supervisor \
-    git \
     gosu \
     && (apt-get install -y --no-install-recommends libglib2.0-0t64 2>/dev/null || apt-get install -y --no-install-recommends libglib2.0-0) \
     && rm -rf /var/lib/apt/lists/*
