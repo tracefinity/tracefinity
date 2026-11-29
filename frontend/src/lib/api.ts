@@ -156,6 +156,8 @@ export async function setCorners(
 export interface TracerInfo {
   id: string
   label: string
+  // true when the server has no key for it, so one must be sent with the trace
+  needs_key: boolean
 }
 
 export async function redetectCorners(sessionId: string): Promise<RedetectCornersResponse> {
@@ -424,18 +426,6 @@ export async function getPhotoStation(stationId: string): Promise<PhotoStation> 
 
 export async function listPhotoStationSuggestions(sessionId: string): Promise<PhotoStationSuggestionsResponse> {
   return fetchApi(`/api/sessions/${sessionId}/station-suggestions`)
-}
-
-export async function createPhotoStation(opts: {
-  name: string
-  session_id: string
-  paper_size?: PaperSize
-  corners?: Point[]
-}): Promise<PhotoStation> {
-  return fetchApi('/api/photo-stations', {
-    method: 'POST',
-    body: JSON.stringify(opts),
-  })
 }
 
 export async function updatePhotoStation(

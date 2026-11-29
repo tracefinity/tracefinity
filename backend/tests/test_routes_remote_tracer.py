@@ -24,7 +24,31 @@ def test_api_keys_reports_remote_provider(tmp_path, monkeypatch):
     body = client.get("/api/api-keys").json()
     assert body["google"] is True
     assert body["provider"] == "remote"
-    assert {"id": "fal", "label": "fal.ai"} in body["tracers"]
+    assert {"id": "fal", "label": "fal.ai", "needs_key": False} in body["tracers"]
+
+
+def test_api_keys_marks_gemini_as_needing_a_key_when_the_server_has_none(tmp_path, monkeypatch):
+    # isnet first, so "google" is true whatever gemini can do
+    monkeypatch.setattr(routes.settings, "tracers", "isnet,gemini")
+    monkeypatch.setattr(routes.settings, "google_api_key", None)
+    monkeypatch.setattr(routes.settings, "openrouter_api_key", None)
+    client = _client(tmp_path, monkeypatch)
+
+    body = client.get("/api/api-keys").json()
+
+    assert body["google"] is True
+    assert {t["id"]: t["needs_key"] for t in body["tracers"]} == {"isnet": False, "gemini": True}
+
+
+def test_api_keys_marks_gemini_as_ready_when_the_server_has_a_key(tmp_path, monkeypatch):
+    monkeypatch.setattr(routes.settings, "tracers", "isnet,gemini")
+    monkeypatch.setattr(routes.settings, "google_api_key", "server-key")
+    monkeypatch.setattr(routes.settings, "openrouter_api_key", None)
+    client = _client(tmp_path, monkeypatch)
+
+    body = client.get("/api/api-keys").json()
+
+    assert {t["id"]: t["needs_key"] for t in body["tracers"]} == {"isnet": False, "gemini": False}
 
 
 def test_trace_remote_missing_token_returns_400(tmp_path, monkeypatch):

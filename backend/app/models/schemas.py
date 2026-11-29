@@ -99,6 +99,8 @@ class UploadResponse(BaseModel):
     image_height: int | None = None
     corner_source: Literal["detected", "station", "none"] = "none"
     station_id: str | None = None
+    # how the applied station compares with the sheet detected in this upload
+    station_suggestion: "PhotoStationSuggestion | None" = None
 
 
 class CornersRequest(BaseModel):
@@ -283,6 +285,10 @@ class Session(BaseModel):
     corrected_image_path: str | None = None
     mask_image_path: str | None = None
     corners: list[Point] | None = None
+    # where detection last found the sheet; corners may since have come from a station
+    detected_corners: list[Point] | None = None
+    # the station whose saved corners and paper size the session holds
+    station_id: str | None = None
     paper_size: PaperSize | None = None
     scale_factor: float | None = None
     focal_length_35mm: float | None = None
@@ -332,6 +338,9 @@ class PhotoStation(BaseModel):
     capture_crop: CaptureCrop | None = None
     paper_size: PaperSize
     corners: list[Point]
+    # where detection found the sheet in the photo the station was saved from;
+    # later captures are compared with this, since the corners may have been set by hand
+    detected_corners: list[Point] | None = None
     created_at: str | None = None
     updated_at: str | None = None
     last_used_at: str | None = None
@@ -358,6 +367,8 @@ class PhotoStationSuggestion(BaseModel):
     height_delta_percent: float = 0.0
     max_corner_drift_px: float | None = None
     max_corner_drift_percent: float | None = None
+    # largest change in the length of a sheet side; position alone hides a change of scale
+    max_side_change_percent: float | None = None
     warnings: list[str] = []
 
 

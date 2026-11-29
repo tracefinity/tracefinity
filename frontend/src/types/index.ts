@@ -69,6 +69,8 @@ export interface Session {
   corrected_image_path: string | null
   mask_image_path: string | null
   corners: Point[] | null
+  detected_corners: Point[] | null
+  station_id: string | null
   paper_size: PaperSize | null
   scale_factor: number | null
   focal_length_35mm: number | null
@@ -97,6 +99,7 @@ export interface UploadResponse {
   image_height: number | null
   corner_source: 'detected' | 'station' | 'none'
   station_id: string | null
+  station_suggestion: PhotoStationSuggestion | null
 }
 
 export interface CornersResponse {
@@ -115,6 +118,7 @@ export interface PhotoStation {
   capture_crop: CaptureCrop | null
   paper_size: PaperSize
   corners: Point[]
+  detected_corners: Point[] | null
   created_at: string | null
   updated_at: string | null
   last_used_at: string | null
@@ -129,6 +133,7 @@ export interface PhotoStationSuggestion {
   height_delta_percent: number
   max_corner_drift_px: number | null
   max_corner_drift_percent: number | null
+  max_side_change_percent: number | null
   warnings: string[]
 }
 
