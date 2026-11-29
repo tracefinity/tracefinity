@@ -50,6 +50,10 @@ function ToolThumbnail({ points, interiorRings }: { points: Point[]; interiorRin
   )
 }
 
+function newPlacedToolId(): string {
+  return `pt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+}
+
 export function ToolBrowser({ onAddTool, binWidthMm, binHeightMm, layout = 'grid', projectId, currentToolIds = [] }: Props) {
   const [tools, setTools] = useState<ToolSummary[]>([])
   const [project, setProject] = useState<BinProject | null>(null)
@@ -110,7 +114,7 @@ export function ToolBrowser({ onAddTool, binWidthMm, binHeightMm, layout = 'grid
       const dy = binCy - toolCy
 
       const placed: PlacedTool = {
-        id: `pt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: newPlacedToolId(),
         tool_id: tool.id,
         name: tool.name,
         points: pts.map(p => ({ x: p.x + dx, y: p.y + dy })),

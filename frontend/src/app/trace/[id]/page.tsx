@@ -328,7 +328,7 @@ export default function TracePage() {
   const methodRef = useRef<HTMLDivElement>(null)
   const [maskUrl, setMaskUrl] = useState<string | null>(null)
   const [maskVersion, setMaskVersion] = useState(0)
-  const [imageVersion, setImageVersion] = useState(Date.now())
+  const [imageVersion, setImageVersion] = useState(() => Date.now())
   const [copied, setCopied] = useState(false)
   const [showPrompt, setShowPrompt] = useState(false)
   const [traceStatus, setTraceStatus] = useState<string | null>(null)
