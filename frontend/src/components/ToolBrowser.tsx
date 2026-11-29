@@ -79,8 +79,13 @@ export function ToolBrowser({ onAddTool, binWidthMm, binHeightMm, layout = 'grid
     return visibleTools.filter(t => t.name.toLowerCase().includes(q))
   }, [visibleTools, search])
 
-  useEffect(() => {
+  const [prevProjectId, setPrevProjectId] = useState(projectId)
+  if (projectId !== prevProjectId) {
+    setPrevProjectId(projectId)
     setLoading(true)
+  }
+
+  useEffect(() => {
     Promise.all([
       listTools(),
       projectId ? getProject(projectId).catch(() => null) : Promise.resolve(null),

@@ -91,7 +91,7 @@ function usePhotoStations({
   const [stationsLoadFailed, setStationsLoadFailed] = useState(false)
   const stationsRequestRef = useRef(0)
   const adoptedSessionIdRef = useRef<string | null>(null)
-  const sessionNoticeShownRef = useRef(false)
+  const [sessionNoticeShown, setSessionNoticeShown] = useState(false)
   const cornerOperationInFlightRef = useRef(false)
   const [cornerOperationBusy, setCornerOperationBusy] = useState(false)
 
@@ -108,25 +108,33 @@ function usePhotoStations({
   }, [])
 
   // either request can fail alone; what did load is kept and the failure is shown
-  const loadStations = useCallback(async () => {
+  const loadStations = useCallback(() => {
     const request = ++stationsRequestRef.current
-    setStationsLoadFailed(false)
-    const [suggested, listed] = await Promise.allSettled([
+    return Promise.allSettled([
       listPhotoStationSuggestions(sessionId),
       listPhotoStations(),
-    ])
-    if (request !== stationsRequestRef.current) return
-    if (listed.status === 'fulfilled') setPhotoStations(listed.value)
-    if (suggested.status === 'fulfilled') setStationSuggestions(suggested.value.suggestions)
-    setPhotoStationCount(
-      listed.status === 'fulfilled'
-        ? listed.value.length
-        : suggested.status === 'fulfilled' ? suggested.value.station_count : 0
-    )
-    setStationsLoadFailed(listed.status === 'rejected' || suggested.status === 'rejected')
+    ]).then(([suggested, listed]) => {
+      if (request !== stationsRequestRef.current) return
+      if (listed.status === 'fulfilled') setPhotoStations(listed.value)
+      if (suggested.status === 'fulfilled') setStationSuggestions(suggested.value.suggestions)
+      setPhotoStationCount(
+        listed.status === 'fulfilled'
+          ? listed.value.length
+          : suggested.status === 'fulfilled' ? suggested.value.station_count : 0
+      )
+      setStationsLoadFailed(listed.status === 'rejected' || suggested.status === 'rejected')
+    })
   }, [sessionId])
 
-  useEffect(() => {
+  const reloadStations = useCallback(() => {
+    setStationsLoadFailed(false)
+    return loadStations()
+  }, [loadStations])
+
+  const [prevEnabled, setPrevEnabled] = useState(enabled)
+  if (enabled !== prevEnabled) {
+    setPrevEnabled(enabled)
+    setStationsLoadFailed(false)
     if (!enabled) {
       setPhotoStations([])
       setStationSuggestions([])
@@ -134,16 +142,18 @@ function usePhotoStations({
       setActivePhotoStationId(null)
       setStationNotice(null)
       setSaveAsStation(false)
-      return
     }
+  }
 
+  useEffect(() => {
+    if (!enabled) return
     void loadStations()
     return () => { stationsRequestRef.current += 1 }
   }, [enabled, loadStations])
 
   const showStationResult = useCallback((suggestion: PhotoStationSuggestion) => {
     const warned = suggestion.warnings.length > 0
-    sessionNoticeShownRef.current = true
+    setSessionNoticeShown(true)
     setStationNoticeTone(warned ? 'warning' : 'success')
     setStationNotice(warned ? suggestion.warnings.join(' ') : 'Station reused.')
   }, [])
@@ -202,12 +212,11 @@ function usePhotoStations({
   }, [enabled, session])
 
   const sessionStationId = session?.station_id ?? null
-  useEffect(() => {
-    if (!enabled || sessionNoticeShownRef.current || !sessionStationId) return
-    if (activePhotoStationId !== sessionStationId) return
-    const suggestion = stationSuggestions.find((item) => item.station.id === sessionStationId)
-    if (suggestion) showStationResult(suggestion)
-  }, [activePhotoStationId, enabled, sessionStationId, showStationResult, stationSuggestions])
+  const sessionSuggestion = enabled && !sessionNoticeShown && sessionStationId
+    && activePhotoStationId === sessionStationId
+    ? stationSuggestions.find((item) => item.station.id === sessionStationId)
+    : undefined
+  if (sessionSuggestion) showStationResult(sessionSuggestion)
 
   const handleRedetectCorners = useCallback(async () => {
     if (!enabled || !startCornerOperation()) return
@@ -227,20 +236,20 @@ function usePhotoStations({
       setActivePhotoStationId(null)
       setStationNoticeTone('success')
       setStationNotice('Corners redetected.')
-      await loadStations()
+      await reloadStations()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'failed to redetect corners')
     } finally {
       setRedetectingCorners(false)
       finishCornerOperation()
     }
-  }, [enabled, finishCornerOperation, loadStations, paperSize, sessionId, setError, setLocalCorners, setSession, startCornerOperation])
+  }, [enabled, finishCornerOperation, paperSize, reloadStations, sessionId, setError, setLocalCorners, setSession, startCornerOperation])
 
   // corners or a paper size set by hand are no longer the station's, so it must not carry on to the next capture
   const detachStation = useCallback(() => {
     if (!activePhotoStationId) return
     setActivePhotoStationId(null)
-    sessionNoticeShownRef.current = true
+    setSessionNoticeShown(true)
     setStationNoticeTone('warning')
     setStationNotice('Changed by hand, so the station no longer applies. Save Station keeps this setup.')
   }, [activePhotoStationId])
@@ -275,11 +284,11 @@ function usePhotoStations({
     finishCornerOperation,
     handleRedetectCorners,
     handleStationSelect,
-    loadStations,
     photoStationCount,
     photoStations,
     redetectingCorners,
     registerCreatedStation,
+    reloadStations,
     reusingStationId,
     saveAsStation,
     setSaveAsStation,
@@ -311,7 +320,6 @@ export default function TracePage() {
 
   const [corners, setLocalCorners] = useState<Point[]>([])
   const [paperSize, setPaperSize] = useState<PaperSize>('a4')
-  const [imageUrl, setImageUrl] = useState<string>('')
   const [correctedImageUrl, setCorrectedImageUrl] = useState<string>('')
   const [polygons, setPolygons] = useState<Polygon[]>([])
   const [photoWarnings, setPhotoWarnings] = useState<PhotoWarning[]>([])
@@ -351,11 +359,11 @@ export default function TracePage() {
     finishCornerOperation,
     handleRedetectCorners,
     handleStationSelect,
-    loadStations,
     photoStationCount,
     photoStations,
     redetectingCorners,
     registerCreatedStation,
+    reloadStations,
     reusingStationId,
     saveAsStation,
     setSaveAsStation,
@@ -438,14 +446,11 @@ export default function TracePage() {
     load()
   }, [sessionId])
 
-  useEffect(() => {
-    if (session) {
-      const path = step === 'corners' || !correctedImageUrl
-        ? `/storage/${session.original_image_path}`
-        : correctedImageUrl
-      setImageUrl(getImageUrl(path))
-    }
-  }, [session, step, correctedImageUrl, sessionId])
+  const imageUrl = session
+    ? getImageUrl(step === 'corners' || !correctedImageUrl
+      ? `/storage/${session.original_image_path}`
+      : correctedImageUrl)
+    : ''
 
   useEffect(() => {
     if (!skipToSaveRequested || autoSelectedSkipToolsRef.current || step !== 'edit' || polygons.length === 0) return
@@ -813,7 +818,7 @@ export default function TracePage() {
                         </p>
                         <button
                           type="button"
-                          onClick={loadStations}
+                          onClick={reloadStations}
                           disabled={processing || cornerOperationBusy}
                           className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center"
                         >
