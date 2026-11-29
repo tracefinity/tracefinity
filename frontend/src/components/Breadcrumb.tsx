@@ -20,11 +20,14 @@ function EditableSegment({ label, onEdit }: { label: string; onEdit: (value: str
   const [value, setValue] = useState(label)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => { setValue(label) }, [label])
-
   useEffect(() => {
     if (editing) inputRef.current?.select()
   }, [editing])
+
+  function startEditing() {
+    setValue(label)
+    setEditing(true)
+  }
 
   function commit() {
     setEditing(false)
@@ -53,7 +56,7 @@ function EditableSegment({ label, onEdit }: { label: string; onEdit: (value: str
 
   return (
     <button
-      onClick={() => setEditing(true)}
+      onClick={startEditing}
       className="text-sm font-semibold text-text-primary hover:text-accent transition-colors cursor-text truncate max-w-[200px]"
       title="Click to rename"
     >

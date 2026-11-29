@@ -24,14 +24,15 @@ export default function ToolPage() {
   const [error, setError] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [autoRotating, setAutoRotating] = useState(false)
-  const [showSourceImage, setShowSourceImage] = useState(false)
+  const [sourceImageHidden, setSourceImageHidden] = useState(false)
   const [sourceImageOpacity, setSourceImageOpacity] = useState(0.45)
 
+  const imageContext = tool?.image_context
   const sourceImageContext = useMemo(
-    () => tool?.image_context
-      ? { ...tool.image_context, image_url: getImageUrl(tool.image_context.image_url) }
+    () => imageContext
+      ? { ...imageContext, image_url: getImageUrl(imageContext.image_url) }
       : null,
-    [tool?.image_context]
+    [imageContext]
   )
 
   const handleImageTransformChange = useCallback((transform: AffineMatrix) => {
@@ -40,11 +41,9 @@ export default function ToolPage() {
       : prev)
   }, [])
 
-  useEffect(() => {
-    setShowSourceImage(Boolean(sourceImageContext))
-  }, [sourceImageContext])
+  // a hidden photo stays hidden when an edit moves it with the outline
+  const showSourceImage = Boolean(sourceImageContext) && !sourceImageHidden
 
-  const photoActive = Boolean(sourceImageContext) && showSourceImage
   useEffect(() => {
     async function load() {
       try {
@@ -149,7 +148,7 @@ export default function ToolPage() {
   }
 
   return (
-    <div className={`h-[calc(100vh-44px)] relative overflow-hidden${photoActive ? ' editor-photo-active' : ''}`}>
+    <div className={`h-[calc(100vh-44px)] relative overflow-hidden${showSourceImage ? ' editor-photo-active' : ''}`}>
       {/* floating breadcrumb panel */}
       <div className="absolute top-3.5 left-3.5 z-20 glass-toolbar px-3 py-1.5 flex items-center gap-3">
         <Breadcrumb segments={[
@@ -209,7 +208,7 @@ export default function ToolPage() {
         smoothLevel={tool.smooth_level}
         sourceImageContext={sourceImageContext}
         showSourceImage={showSourceImage}
-        onShowSourceImageChange={setShowSourceImage}
+        onShowSourceImageChange={(show) => setSourceImageHidden(!show)}
         sourceImageOpacity={sourceImageOpacity}
         onSourceImageOpacityChange={setSourceImageOpacity}
         onImageTransformChange={handleImageTransformChange}

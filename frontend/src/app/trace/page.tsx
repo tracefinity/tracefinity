@@ -35,7 +35,7 @@ function CaptureFallback() {
 function CapturePageContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const stationParam = searchParams.get('station')
+  const stationParam = searchParams.get('station') || null
   const fromSaveAndNewLoop = searchParams.get('loop') === '1'
   const fileInputRef = useRef<HTMLInputElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -78,6 +78,8 @@ function CapturePageContent() {
     streamRef.current?.getTracks().forEach((track) => track.stop())
     streamRef.current = null
     setStream(null)
+    setMediaSize({ width: 0, height: 0 })
+    setFittedSize({ width: 0, height: 0 })
   }, [])
 
   const startCamera = useCallback(async () => {
@@ -127,13 +129,11 @@ function CapturePageContent() {
     })
   }, [stream])
 
-  useEffect(() => {
-    if (stationParam) {
-      setSelectedStationId(stationParam)
-      return
-    }
-    setSelectedStationId(null)
-  }, [stationParam])
+  const [prevStationParam, setPrevStationParam] = useState(stationParam)
+  if (stationParam !== prevStationParam) {
+    setPrevStationParam(stationParam)
+    setSelectedStationId(stationParam)
+  }
 
   const loadStations = useCallback(async () => {
     setStationsStatus('loading')
@@ -149,31 +149,37 @@ function CapturePageContent() {
   }, [])
 
   // capture belongs to photo stations: nothing here runs until the server says they are on
-  const checkAvailability = useCallback(async () => {
+  const checkAvailability = useCallback(() => {
     const request = ++availabilityRequestRef.current
-    setAvailability('checking')
-    try {
-      const keys = await getAvailableKeys()
-      if (!mountedRef.current || request !== availabilityRequestRef.current) return
-      if (!keys.photo_stations) {
-        router.replace('/')
-        return
-      }
-      const tracers = keys.tracers || []
-      const remembered = fromSaveAndNewLoop ? getPreferredTracerId(tracers) : null
-      // a tracer that wants a key typed into the editor cannot run from here: Skip to Save never opens it
-      const needsKey = tracers.some((tracer) => tracer.id === remembered && tracer.needs_key)
-      setPreferredTracer(needsKey ? null : remembered)
-      setAvailability('on')
-      void loadStations()
-    } catch {
-      if (mountedRef.current && request === availabilityRequestRef.current) setAvailability('failed')
-    }
-  }, [fromSaveAndNewLoop, loadStations, router])
+    return getAvailableKeys()
+      .then((keys) => {
+        if (!mountedRef.current || request !== availabilityRequestRef.current) return
+        if (!keys.photo_stations) {
+          router.replace('/')
+          return
+        }
+        const tracers = keys.tracers || []
+        const remembered = fromSaveAndNewLoop ? getPreferredTracerId(tracers) : null
+        // a tracer that wants a key typed into the editor cannot run from here: Skip to Save never opens it
+        const needsKey = tracers.some((tracer) => tracer.id === remembered && tracer.needs_key)
+        setPreferredTracer(needsKey ? null : remembered)
+        setAvailability('on')
+        void loadStations()
+        void startCamera()
+      })
+      .catch(() => {
+        if (mountedRef.current && request === availabilityRequestRef.current) setAvailability('failed')
+      })
+  }, [fromSaveAndNewLoop, loadStations, router, startCamera])
 
   useEffect(() => {
     void checkAvailability()
   }, [checkAvailability])
+
+  function retryAvailability() {
+    setAvailability('checking')
+    void checkAvailability()
+  }
 
   // an address can outlive the station it names
   const stationGone = stationsStatus === 'ready'
@@ -185,12 +191,6 @@ function CapturePageContent() {
   const selectedStation = stationId ? stations.find((station) => station.id === stationId) ?? null : null
   const shownArea = stationId ? selectedStation?.capture_crop ?? null : captureArea
   const editingArea = editingCaptureArea && !stationId
-
-  useEffect(() => {
-    if (stream) return
-    setMediaSize({ width: 0, height: 0 })
-    setFittedSize({ width: 0, height: 0 })
-  }, [stream])
 
   useEffect(() => {
     function updateSize() {
@@ -228,10 +228,6 @@ function CapturePageContent() {
     setCaptureArea(current => current || { x: 0.05, y: 0.05, width: 0.9, height: 0.9 })
     setEditingCaptureArea(true)
   }
-
-  useEffect(() => {
-    if (availability === 'on') void startCamera()
-  }, [availability, startCamera])
 
   const canSkipToSave = fromSaveAndNewLoop && Boolean(stationId && preferredTracer)
 
@@ -366,7 +362,7 @@ function CapturePageContent() {
             <Alert variant="error">The server settings could not be read, so capture cannot start.</Alert>
             <button
               type="button"
-              onClick={checkAvailability}
+              onClick={retryAvailability}
               className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center"
             >
               Retry

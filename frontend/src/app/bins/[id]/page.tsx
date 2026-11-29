@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { BinEditor } from '@/components/BinEditor'
 import { BinConfigurator, calcMaxCutoutDepth } from '@/components/BinConfigurator'
@@ -60,6 +60,7 @@ export default function BinPage() {
   const [warning, setWarning] = useState<string | null>(null)
   const generateTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const lastGenerateRef = useRef<string>('')
+  const [generatedKey, setGeneratedKey] = useState('')
   const generatingRef = useRef(false)
   const abortRef = useRef<AbortController | null>(null)
   const doGenerateRef = useRef<() => void>(() => {})
@@ -214,6 +215,7 @@ export default function BinPage() {
       setSplitCount(result.split_count || 1)
       setStlVersion(v => v + 1)
       setWarning(result.warning || null)
+      setGeneratedKey(key)
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return
       if (abortRef.current === controller) lastGenerateRef.current = ''
@@ -231,20 +233,28 @@ export default function BinPage() {
     doGenerateRef.current = doGenerate
   }, [doGenerate])
 
-  useEffect(() => {
+  const [prevGridLimitError, setPrevGridLimitError] = useState(gridLimitError)
+  if (gridLimitError !== prevGridLimitError) {
+    setPrevGridLimitError(gridLimitError)
+    if (gridLimitError) {
+      setGenerating(false)
+      setError(null)
+      setWarning(null)
+      setStlUrl(null)
+      setStlUrls([])
+      setThreemfUrl(null)
+      setZipUrl(null)
+      setInsertStlUrl(null)
+    }
+  }
+
+  // in the commit that clears the outputs, so a late response cannot bring them back
+  useLayoutEffect(() => {
     if (!gridLimitError) return
     abortRef.current?.abort()
     abortRef.current = null
     generatingRef.current = false
     lastGenerateRef.current = ''
-    setGenerating(false)
-    setError(null)
-    setWarning(null)
-    setStlUrl(null)
-    setStlUrls([])
-    setThreemfUrl(null)
-    setZipUrl(null)
-    setInsertStlUrl(null)
   }, [gridLimitError])
 
   useEffect(() => {
@@ -270,18 +280,17 @@ export default function BinPage() {
   }, [])
 
   // auto-size: fit grid to bounding box of all placed tools, recentre if grid changes
-  useEffect(() => {
-    if (isDragging || !requiredGridSize || requiredGridError) return
+  if (!isDragging && requiredGridSize && !requiredGridError) {
     const { x: needX, y: needY, minX, minY, maxX, maxY } = requiredGridSize
 
     const gridChanged = config.grid_x !== needX || config.grid_y !== needY
     if (gridChanged) {
-        setConfig((prev) => ({
-            ...prev,
+        setConfig({
+            ...config,
             grid_x: needX,
             grid_y: needY,
             partial_bins_values: createPartialBinsValues(needX, needY),
-        }));
+        });
     }
 
     // recentre tools if grid changed or tools are off-centre
@@ -292,7 +301,7 @@ export default function BinPage() {
     const dx = binW / 2 - toolCx
     const dy = binH / 2 - toolCy
     if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-      setPlacedTools(prev => prev.map(tool => ({
+      setPlacedTools(placedTools.map(tool => ({
         ...tool,
         points: tool.points.map(p => ({ x: p.x + dx, y: p.y + dy })),
         finger_holes: tool.finger_holes.map(fh => ({ ...fh, x: fh.x + dx, y: fh.y + dy })),
@@ -301,7 +310,7 @@ export default function BinPage() {
         ),
       })))
     }
-  }, [isDragging, requiredGridSize, requiredGridError, placedTools, config.grid_x, config.grid_y])
+  }
 
   const handleToggleSmoothed = useCallback(async (toolId: string, smoothed: boolean) => {
     try {
@@ -439,7 +448,7 @@ export default function BinPage() {
   const binH = config.grid_y * GRID_UNIT
   const effectiveRimUnits = config.stacking_lip ? config.rim_units : 0
   const hasExports = !gridLimitError && !saving && !generating
-    && generationKey === lastGenerateRef.current
+    && generationKey === generatedKey
     && (stlUrl || zipUrl || threemfUrl || insertStlUrl)
 
   return (
