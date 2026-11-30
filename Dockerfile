@@ -4,7 +4,7 @@
 # Run as host user: docker run -p 3000:3000 -v ./data:/app/storage --user "$(id -u):$(id -g)" tracefinity
 # NAS (Unraid/TrueNAS): docker run -p 3000:3000 -e PUID=99 -e PGID=100 -v ./data:/app/storage tracefinity
 
-FROM node:20-slim AS frontend-build
+FROM node:24-slim AS frontend-build
 
 RUN corepack enable pnpm
 
@@ -18,20 +18,24 @@ RUN pnpm run build
 
 FROM python:3.12-slim
 
+# a new value reruns this layer, picking up current debian security updates.
+# release and image scan builds pass one per run; other builds keep the cached layer
+ARG OS_PACKAGES_REFRESH=cached
 RUN apt-get update && \
-    apt-get install -y \
+    apt-get upgrade -y && \
+    apt-get install -y --no-install-recommends \
     libgl1 \
     libsm6 \
     libxext6 \
     libxrender1 \
-    libheif-dev \
-    nodejs \
     nginx \
     supervisor \
-    git \
     gosu \
-    && (apt-get install -y libglib2.0-0t64 2>/dev/null || apt-get install -y libglib2.0-0) \
+    && (apt-get install -y --no-install-recommends libglib2.0-0t64 2>/dev/null || apt-get install -y --no-install-recommends libglib2.0-0) \
     && rm -rf /var/lib/apt/lists/*
+
+# serve the frontend with the node that built it; debian's nodejs is end of life
+COPY --from=frontend-build /usr/local/bin/node /usr/local/bin/node
 
 WORKDIR /app
 
@@ -44,11 +48,10 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 
 COPY backend/ ./backend/
 
-# frontend (built)
-COPY --from=frontend-build /frontend/.next ./.next
+# frontend: standalone build, which leaves out .next/static and public
+COPY --from=frontend-build /frontend/.next/standalone ./
+COPY --from=frontend-build /frontend/.next/static ./.next/static
 COPY --from=frontend-build /frontend/public ./public
-COPY --from=frontend-build /frontend/package.json ./
-COPY --from=frontend-build /frontend/node_modules ./node_modules
 
 # storage directory
 RUN mkdir -p /app/storage/uploads /app/storage/processed /app/storage/outputs
@@ -93,11 +96,14 @@ server {
 }
 NGINX_EOF
 
-# nginx non-root: pid in /tmp, disable default error_log (supervisor captures it)
+# nginx non-root: pid in /tmp, errors to stderr so supervisor passes them to the container log
 RUN sed -i 's|pid /run/nginx.pid;|pid /tmp/nginx/nginx.pid;|' /etc/nginx/nginx.conf && \
-    sed -i '/^user /d' /etc/nginx/nginx.conf
+    sed -i 's|^error_log .*;|error_log stderr;|' /etc/nginx/nginx.conf && \
+    grep -q '^error_log stderr;' /etc/nginx/nginx.conf && \
+    sed -i 's|^user .*;|user tracefinity;|' /etc/nginx/nginx.conf && \
+    grep -q '^user tracefinity;$' /etc/nginx/nginx.conf
 
-# supervisor config
+# supervisor config. server.js binds $HOSTNAME, which docker sets to the container id
 COPY <<SUPERVISOR_EOF /etc/supervisor/conf.d/tracefinity.conf
 [supervisord]
 nodaemon=true
@@ -126,9 +132,9 @@ stderr_logfile=/dev/stderr
 stderr_logfile_maxbytes=0
 
 [program:frontend]
-command=node_modules/.bin/next start
+command=node server.js
 directory=/app
-environment=PORT="3001",BACKEND_URL="http://127.0.0.1:8000"
+environment=PORT="3001",HOSTNAME="127.0.0.1"
 autostart=true
 autorestart=true
 stdout_logfile=/dev/stdout
@@ -147,7 +153,7 @@ COPY docker-entrypoint.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 # entrypoint tests (run with: docker run --rm --entrypoint sh <image> /app/tests/test_entrypoint.sh)
-COPY tests/test_entrypoint.sh /app/tests/
+COPY tests/test_entrypoint.sh tests/test_nginx_uploads.py /app/tests/
 RUN chmod +x /app/tests/test_entrypoint.sh
 
 EXPOSE 3000

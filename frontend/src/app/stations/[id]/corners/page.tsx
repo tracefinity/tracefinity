@@ -52,10 +52,16 @@ export default function StationCornersPage() {
   const [error, setError] = useState<string | null>(null)
   const { theme } = useTheme()
 
-  useEffect(() => {
-    let cancelled = false
+  // the page stays mounted when the address names another station
+  const [prevStationId, setPrevStationId] = useState(stationId)
+  if (stationId !== prevStationId) {
+    setPrevStationId(stationId)
     setLoading(true)
     setError(null)
+  }
+
+  useEffect(() => {
+    let cancelled = false
 
     getPhotoStation(stationId)
       .then((found) => {

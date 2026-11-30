@@ -11,6 +11,10 @@
 
 <p align="center">Generate custom <a href="https://gridfinity.xyz/">gridfinity</a> bins from photos of your tools.</p>
 
+<p align="center">
+  <a href="https://github.blog/news-insights/octoverse/octoverse-commits-pushes-reach-new-highs-in-2026-as-developers-build-with-agents/"><img src="docs/octoverse-2026.png" alt="Octoverse 2026: tracefinity/tracefinity was a top open source project on GitHub in 2026" width="400"></a>
+</p>
+
 ## How It Works
 
 1. Place tools on A4, Letter, A3, or Tabloid paper (tools can overflow the edges)
@@ -143,7 +147,7 @@ helm install tracefinity oci://ghcr.io/tracefinity/charts/tracefinity \
 
 ### From Source
 
-Prerequisites: Python 3.11+, Node.js 20+, [pnpm](https://pnpm.io/installation)
+Prerequisites: Python 3.11+, Node.js 24+, [pnpm](https://pnpm.io/installation)
 
 ```bash
 git clone https://github.com/tracefinity/tracefinity
@@ -230,7 +234,7 @@ No API key and prefer not to use the local model? Upload a mask manually:
 - **Selective saving** -- Choose which traced outlines to keep before saving to your library
 - **Tool library** -- Save traced tools and reuse them across multiple bins
 - **Bin projects** -- Plan a group of tools and bins together, track which tools still need bins, and create project-scoped bins
-- **Tool editor** -- Rotate tools, add/remove vertices, adjust outlines, snap to grid
+- **Tool editor** -- Rotate tools, add/remove vertices, adjust outlines, scale to a measured size, snap to grid
 - **Smooth or accurate** -- Toggle Chaikin subdivision for smooth curves, or keep the raw trace; SVG and STL exports both respect this
 - **Finger holes** -- Circular, square, or rectangular cutouts for easy tool removal
 - **Interior rings** -- Hollow tools (e.g. spanners) traced correctly with holes preserved
@@ -251,6 +255,7 @@ No API key and prefer not to use the local model? Upload a mask manually:
 
 Step-by-step usage guides covering each part of the workflow:
 
+- [Guides](docs/guides/README.md)
 - [Getting started](docs/usage/getting-started.md)
 - [Uploading photos](docs/usage/uploading-photos.md)
 - [Tracing](docs/usage/tracing.md)

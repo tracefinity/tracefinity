@@ -63,9 +63,14 @@ export interface Session {
   tags: string[]
   created_at: string | null
   original_image_path: string | null
+  original_image_width: number | null
+  original_image_height: number | null
+  capture_crop: CaptureCrop | null
   corrected_image_path: string | null
   mask_image_path: string | null
   corners: Point[] | null
+  detected_corners: Point[] | null
+  station_id: string | null
   paper_size: PaperSize | null
   scale_factor: number | null
   focal_length_35mm: number | null
@@ -90,12 +95,18 @@ export interface UploadResponse {
   session_id: string
   image_url: string
   detected_corners: Point[] | null
+  image_width: number | null
+  image_height: number | null
+  corner_source: 'detected' | 'station' | 'none'
+  station_id: string | null
+  station_suggestion: PhotoStationSuggestion | null
 }
 
 export interface CornersResponse {
   corrected_image_url: string
   scale_factor: number
   warnings: PhotoWarning[]
+  station: PhotoStation | null
 }
 
 export interface PhotoStation {
@@ -107,9 +118,38 @@ export interface PhotoStation {
   capture_crop: CaptureCrop | null
   paper_size: PaperSize
   corners: Point[]
+  detected_corners: Point[] | null
   created_at: string | null
   updated_at: string | null
   last_used_at: string | null
+}
+
+export type PhotoStationMatchStatus = 'exact' | 'near' | 'far'
+
+export interface PhotoStationSuggestion {
+  station: PhotoStation
+  match_status: PhotoStationMatchStatus
+  width_delta_percent: number
+  height_delta_percent: number
+  max_corner_drift_px: number | null
+  max_corner_drift_percent: number | null
+  max_side_change_percent: number | null
+  warnings: string[]
+}
+
+export interface PhotoStationSuggestionsResponse {
+  suggestions: PhotoStationSuggestion[]
+  station_count: number
+}
+
+export interface RedetectCornersResponse {
+  corners: Point[]
+}
+
+export interface ReuseCornersResponse {
+  corners: Point[]
+  paper_size: PaperSize
+  suggestion: PhotoStationSuggestion
 }
 
 export interface TraceResponse {
@@ -307,6 +347,7 @@ export interface BinData {
   id: string
   name: string | null
   project_id: string | null
+  auto_size: boolean
   bin_config: BinConfig
   placed_tools: PlacedTool[]
   text_labels: TextLabel[]

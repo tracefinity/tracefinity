@@ -403,43 +403,43 @@ export default function HomePage() {
   }
 
   useEffect(() => {
-    loadData()
-  }, [])
+    async function loadData() {
+      const [toolsResult, binsResult, projectsResult, keysResult] = await Promise.allSettled([
+        listTools(),
+        listBins(),
+        listProjects(),
+        getAvailableKeys(),
+      ])
 
-  async function loadData() {
-    const [toolsResult, binsResult, projectsResult, keysResult] = await Promise.allSettled([
-      listTools(),
-      listBins(),
-      listProjects(),
-      getAvailableKeys(),
-    ])
+      if (toolsResult.status === 'fulfilled') setToolsList(toolsResult.value)
+      if (binsResult.status === 'fulfilled') setBinsList(binsResult.value)
+      if (projectsResult.status === 'fulfilled') setProjectsList(projectsResult.value)
 
-    if (toolsResult.status === 'fulfilled') setToolsList(toolsResult.value)
-    if (binsResult.status === 'fulfilled') setBinsList(binsResult.value)
-    if (projectsResult.status === 'fulfilled') setProjectsList(projectsResult.value)
+      const stationsEnabled = keysResult.status === 'fulfilled' && keysResult.value.photo_stations
+      setPhotoStationsEnabled(stationsEnabled)
 
-    const stationsEnabled = keysResult.status === 'fulfilled' && keysResult.value.photo_stations
-    setPhotoStationsEnabled(stationsEnabled)
-
-    if (stationsEnabled) {
-      try {
-        setStationsList(await listPhotoStations())
-      } catch {
+      if (stationsEnabled) {
+        try {
+          setStationsList(await listPhotoStations())
+        } catch {
+          setStationsList([])
+        }
+      } else {
         setStationsList([])
       }
-    } else {
-      setStationsList([])
-    }
 
-    setLoading(false)
-  }
+      setLoading(false)
+    }
+    loadData()
+  }, [])
 
   async function handleUpload(file: File) {
     setUploading(true)
     setError(null)
     try {
       const result = await uploadImage(file)
-      router.push(`/trace/${result.session_id}`)
+      const tracePath = `/trace/${result.session_id}`
+      router.push(photoStationsEnabled ? `${tracePath}?capture=1` : tracePath)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'upload failed')
     } finally {
@@ -552,7 +552,11 @@ export default function HomePage() {
     <div className="max-w-6xl mx-auto py-4 space-y-6">
       {/* upload */}
       <div data-tour="upload">
-        <ImageUploader onUpload={handleUpload} disabled={uploading} />
+        <ImageUploader
+          onUpload={handleUpload}
+          onCaptureRequest={photoStationsEnabled ? () => router.push('/trace') : undefined}
+          disabled={uploading}
+        />
       </div>
 
       {uploading && (

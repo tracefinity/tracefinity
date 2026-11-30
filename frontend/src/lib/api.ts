@@ -2,6 +2,9 @@ import type {
   UploadResponse,
   CornersResponse,
   PhotoStation,
+  PhotoStationSuggestionsResponse,
+  RedetectCornersResponse,
+  ReuseCornersResponse,
   TraceResponse,
   GenerateResponse,
   Point,
@@ -29,6 +32,7 @@ import type {
   TwoFactorEnrolment,
   BackupCodes,
   CreateUserRequest,
+  CaptureCrop,
 } from '@/types'
 
 export class ApiError extends Error {
@@ -53,13 +57,15 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL === ''
 const AUTH_PAGES = ['/login', '/setup']
 
 // object seam so tests can observe the redirect; jsdom's window.location
-// is unforgeable and cannot be stubbed directly
+// is unforgeable and cannot be stubbed directly. all three are full page
+// loads on purpose, so every cached query restarts after an auth change
 export const navigation = {
   toLogin() {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full load on purpose
     window.location.assign('/login')
   },
-  // full navigation on auth changes so every cached query restarts
   toHome() {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full load on purpose
     window.location.assign('/')
   },
   // destination has already been checked by the login server page
@@ -74,16 +80,28 @@ function redirectToLogin() {
   navigation.toLogin()
 }
 
+// wording for an error body with no detail to show, such as the html page a
+// proxy sends when the backend is down or slow, or an upload is over its limit
+function statusMessage(status: number): string {
+  if (status === 413) return `file too large for the server (HTTP ${status})`
+  if (status === 502 || status === 503) return `server unavailable (HTTP ${status})`
+  if (status === 504) return `server timed out (HTTP ${status})`
+  return `request failed (HTTP ${status})`
+}
+
 async function throwApiError(res: Response): Promise<never> {
   if (res.status === 401) redirectToLogin()
-  const error = await res.json().catch(() => ({ detail: 'request failed' }))
+  const error = await res.json().catch(() => null)
   // detail is a plain string on most endpoints; the auth flow sends
   // { code, message } where the client needs to tell failures apart
   const detail = error?.detail
-  if (detail && typeof detail === 'object') {
-    throw new ApiError(detail.message || 'request failed', res.status, detail.code)
-  }
-  throw new ApiError(detail || 'request failed', res.status)
+  const structured = detail !== null && typeof detail === 'object'
+  const message = structured ? detail.message : detail
+  throw new ApiError(
+    typeof message === 'string' && message ? message : statusMessage(res.status),
+    res.status,
+    structured ? detail.code : undefined,
+  )
 }
 
 async function fetchApi<T>(
@@ -117,9 +135,11 @@ async function fetchForm<T>(path: string, body: FormData): Promise<T> {
   return res.json()
 }
 
-export async function uploadImage(file: File): Promise<UploadResponse> {
+export async function uploadImage(file: File, stationId?: string | null, captureCrop?: CaptureCrop | null): Promise<UploadResponse> {
   const formData = new FormData()
   formData.append('image', file)
+  if (stationId) formData.append('station_id', stationId)
+  if (captureCrop) formData.append('capture_crop', JSON.stringify(captureCrop))
   return fetchForm('/api/upload', formData)
 }
 
@@ -127,16 +147,25 @@ export async function setCorners(
   sessionId: string,
   corners: Point[],
   paperSize: PaperSize,
+  saveStationName?: string | null,
 ): Promise<CornersResponse> {
   return fetchApi(`/api/sessions/${sessionId}/corners`, {
     method: 'POST',
-    body: JSON.stringify({ corners, paper_size: paperSize }),
+    body: JSON.stringify({ corners, paper_size: paperSize, save_station_name: saveStationName ?? null }),
   })
 }
 
 export interface TracerInfo {
   id: string
   label: string
+  // true when the server has no key for it, so one must be sent with the trace
+  needs_key: boolean
+}
+
+export async function redetectCorners(sessionId: string): Promise<RedetectCornersResponse> {
+  return fetchApi(`/api/sessions/${sessionId}/redetect-corners`, {
+    method: 'POST',
+  })
 }
 
 export async function getAvailableKeys(): Promise<{
@@ -397,6 +426,10 @@ export async function getPhotoStation(stationId: string): Promise<PhotoStation> 
   return fetchApi(`/api/photo-stations/${stationId}`)
 }
 
+export async function listPhotoStationSuggestions(sessionId: string): Promise<PhotoStationSuggestionsResponse> {
+  return fetchApi(`/api/sessions/${sessionId}/station-suggestions`)
+}
+
 export async function updatePhotoStation(
   stationId: string,
   updates: {
@@ -408,6 +441,16 @@ export async function updatePhotoStation(
   return fetchApi(`/api/photo-stations/${stationId}`, {
     method: 'PATCH',
     body: JSON.stringify(updates),
+  })
+}
+
+export async function reusePhotoStationCorners(
+  sessionId: string,
+  stationId: string
+): Promise<ReuseCornersResponse> {
+  return fetchApi(`/api/sessions/${sessionId}/reuse-corners`, {
+    method: 'POST',
+    body: JSON.stringify({ station_id: stationId }),
   })
 }
 
@@ -466,6 +509,7 @@ export async function updateBin(
   updates: {
     name?: string
     project_id?: string | null
+    auto_size?: boolean
     bin_config?: BinConfig
     placed_tools?: PlacedTool[]
     text_labels?: TextLabel[]

@@ -1,19 +1,22 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback } from 'react'
-import { useRouter, useParams } from 'next/navigation'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useRouter, useParams, useSearchParams } from 'next/navigation'
 import { useDebouncedSave } from '@/hooks/useDebouncedSave'
 import { usePolygonSelection } from '@/hooks/usePolygonSelection'
-import { Loader2, Copy, Upload, Download, Check, ChevronDown, ChevronRight, Pencil } from 'lucide-react'
+import { Loader2, Copy, Upload, Download, Check, ChevronDown, ChevronRight, RotateCcw, Pencil } from 'lucide-react'
 import { PaperCornerEditor } from '@/components/PaperCornerEditor'
 import { PolygonEditor } from '@/components/PolygonEditor'
 import { SessionInfo } from '@/components/SessionInfo'
 import { Alert } from '@/components/Alert'
-import { getSession, setCorners, traceTools, updatePolygons, updateSession, getImageUrl, getAvailableKeys, traceFromMask, saveToolsFromSession } from '@/lib/api'
+import { getSession, setCorners, traceTools, updatePolygons, updateSession, getImageUrl, getAvailableKeys, traceFromMask, saveToolsFromSession, listPhotoStations, listPhotoStationSuggestions, reusePhotoStationCorners, redetectCorners } from '@/lib/api'
+import { cn } from '@/lib/utils'
+import { getPreferredTracerId, rememberTracerId } from '@/lib/tracerPreference'
+import { useTheme } from '@/hooks/useTheme'
 import { CornersHint, TraceHint, EditHint } from '@/components/OnboardingIllustrations'
 import { PhotoWarningsBanner } from '@/components/PhotoWarningsBanner'
 import { StepBar } from '@/components/StepBar'
-import type { PaperSize, PhotoWarning, Point, Polygon, Session } from '@/types'
+import type { PaperSize, PhotoWarning, Point, Polygon, Session, PhotoStation, PhotoStationSuggestion } from '@/types'
 
 type Step = 'corners' | 'trace' | 'edit'
 
@@ -36,6 +39,7 @@ const TRACE_STEPS = [
   'Generating silhouette mask...',
   'Processing mask...',
   'Tracing contours...',
+  'Finalizing outlines...',
 ]
 
 function normalizedToolLabel(label: string, index: number) {
@@ -49,10 +53,264 @@ function normalizePolygonLabels(polygons: Polygon[]) {
   }))
 }
 
+function paperSizeLabel(size: PaperSize): string {
+  return PAPER_SIZE_OPTIONS.find((option) => option.value === size)?.label ?? size
+}
+
+type StateSetter<T> = (value: T | ((current: T) => T)) => void
+
+function usePhotoStations({
+  enabled,
+  sessionId,
+  session,
+  paperSize,
+  setSession,
+  setLocalCorners,
+  setPaperSize,
+  setError,
+}: {
+  enabled: boolean
+  sessionId: string
+  session: Session | null
+  paperSize: PaperSize
+  setSession: StateSetter<Session | null>
+  setLocalCorners: StateSetter<Point[]>
+  setPaperSize: StateSetter<PaperSize>
+  setError: StateSetter<string | null>
+}) {
+  const [photoStations, setPhotoStations] = useState<PhotoStation[]>([])
+  const [stationSuggestions, setStationSuggestions] = useState<PhotoStationSuggestion[]>([])
+  const [photoStationCount, setPhotoStationCount] = useState(0)
+  const [stationNotice, setStationNotice] = useState<string | null>(null)
+  const [stationNoticeTone, setStationNoticeTone] = useState<'success' | 'warning'>('success')
+  const [saveAsStation, setSaveAsStation] = useState(false)
+  const [stationName, setStationName] = useState(() => `Station ${new Date().toISOString().slice(0, 10)}`)
+  const [reusingStationId, setReusingStationId] = useState<string | null>(null)
+  const [redetectingCorners, setRedetectingCorners] = useState(false)
+  const [activePhotoStationId, setActivePhotoStationId] = useState<string | null>(null)
+  const [stationsLoadFailed, setStationsLoadFailed] = useState(false)
+  const stationsRequestRef = useRef(0)
+  const adoptedSessionIdRef = useRef<string | null>(null)
+  const [sessionNoticeShown, setSessionNoticeShown] = useState(false)
+  const cornerOperationInFlightRef = useRef(false)
+  const [cornerOperationBusy, setCornerOperationBusy] = useState(false)
+
+  const startCornerOperation = useCallback(() => {
+    if (cornerOperationInFlightRef.current) return false
+    cornerOperationInFlightRef.current = true
+    setCornerOperationBusy(true)
+    return true
+  }, [])
+
+  const finishCornerOperation = useCallback(() => {
+    cornerOperationInFlightRef.current = false
+    setCornerOperationBusy(false)
+  }, [])
+
+  // either request can fail alone; what did load is kept and the failure is shown
+  const loadStations = useCallback(() => {
+    const request = ++stationsRequestRef.current
+    return Promise.allSettled([
+      listPhotoStationSuggestions(sessionId),
+      listPhotoStations(),
+    ]).then(([suggested, listed]) => {
+      if (request !== stationsRequestRef.current) return
+      if (listed.status === 'fulfilled') setPhotoStations(listed.value)
+      if (suggested.status === 'fulfilled') setStationSuggestions(suggested.value.suggestions)
+      setPhotoStationCount(
+        listed.status === 'fulfilled'
+          ? listed.value.length
+          : suggested.status === 'fulfilled' ? suggested.value.station_count : 0
+      )
+      setStationsLoadFailed(listed.status === 'rejected' || suggested.status === 'rejected')
+    })
+  }, [sessionId])
+
+  const reloadStations = useCallback(() => {
+    setStationsLoadFailed(false)
+    return loadStations()
+  }, [loadStations])
+
+  const [prevEnabled, setPrevEnabled] = useState(enabled)
+  if (enabled !== prevEnabled) {
+    setPrevEnabled(enabled)
+    setStationsLoadFailed(false)
+    if (!enabled) {
+      setPhotoStations([])
+      setStationSuggestions([])
+      setPhotoStationCount(0)
+      setActivePhotoStationId(null)
+      setStationNotice(null)
+      setSaveAsStation(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!enabled) return
+    void loadStations()
+    return () => { stationsRequestRef.current += 1 }
+  }, [enabled, loadStations])
+
+  const showStationResult = useCallback((suggestion: PhotoStationSuggestion) => {
+    const warned = suggestion.warnings.length > 0
+    setSessionNoticeShown(true)
+    setStationNoticeTone(warned ? 'warning' : 'success')
+    setStationNotice(warned ? suggestion.warnings.join(' ') : 'Station reused.')
+  }, [])
+
+  const handleReuseStation = useCallback(async (stationId: string) => {
+    if (!enabled || !startCornerOperation()) return
+    setReusingStationId(stationId)
+    setError(null)
+    setStationNotice(null)
+
+    try {
+      const result = await reusePhotoStationCorners(sessionId, stationId)
+      setLocalCorners(result.corners)
+      setPaperSize(result.paper_size)
+      setSession((current) => current ? {
+        ...current,
+        corners: result.corners,
+        paper_size: result.paper_size,
+        station_id: result.suggestion.station.id,
+      } : current)
+      setActivePhotoStationId(result.suggestion.station.id)
+      setStationSuggestions((current) => current.map((suggestion) =>
+        suggestion.station.id === result.suggestion.station.id ? result.suggestion : suggestion
+      ))
+      showStationResult(result.suggestion)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'failed to reuse station')
+    } finally {
+      setReusingStationId(null)
+      finishCornerOperation()
+    }
+  }, [enabled, finishCornerOperation, sessionId, setError, setLocalCorners, setPaperSize, setSession, showStationResult, startCornerOperation])
+
+  const handleStationSelect = useCallback((stationId: string) => {
+    if (!enabled) return
+    if (!stationId) {
+      setActivePhotoStationId(null)
+      setStationNotice(null)
+      return
+    }
+    const suggestion = stationSuggestions.find((item) => item.station.id === stationId)
+    if (!suggestion) {
+      setActivePhotoStationId(null)
+      setStationNoticeTone('warning')
+      setStationNotice('Selected station does not match this image.')
+      return
+    }
+    void handleReuseStation(stationId)
+  }, [enabled, handleReuseStation, stationSuggestions])
+
+  // the session says which station's corners it holds; an address can be stale
+  useEffect(() => {
+    if (!enabled || !session || adoptedSessionIdRef.current === session.id) return
+    adoptedSessionIdRef.current = session.id
+    setActivePhotoStationId(session.station_id)
+  }, [enabled, session])
+
+  const sessionStationId = session?.station_id ?? null
+  const sessionSuggestion = enabled && !sessionNoticeShown && sessionStationId
+    && activePhotoStationId === sessionStationId
+    ? stationSuggestions.find((item) => item.station.id === sessionStationId)
+    : undefined
+  if (sessionSuggestion) showStationResult(sessionSuggestion)
+
+  const handleRedetectCorners = useCallback(async () => {
+    if (!enabled || !startCornerOperation()) return
+    setRedetectingCorners(true)
+    setError(null)
+    setStationNotice(null)
+
+    try {
+      const result = await redetectCorners(sessionId)
+      setLocalCorners(result.corners)
+      setSession((current) => current ? {
+        ...current,
+        corners: result.corners,
+        paper_size: current.paper_size || paperSize,
+        station_id: null,
+      } : current)
+      setActivePhotoStationId(null)
+      setStationNoticeTone('success')
+      setStationNotice('Corners redetected.')
+      await reloadStations()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'failed to redetect corners')
+    } finally {
+      setRedetectingCorners(false)
+      finishCornerOperation()
+    }
+  }, [enabled, finishCornerOperation, paperSize, reloadStations, sessionId, setError, setLocalCorners, setSession, startCornerOperation])
+
+  // corners or a paper size set by hand are no longer the station's, so it must not carry on to the next capture
+  const detachStation = useCallback(() => {
+    if (!activePhotoStationId) return
+    setActivePhotoStationId(null)
+    setSessionNoticeShown(true)
+    setStationNoticeTone('warning')
+    setStationNotice('Changed by hand, so the station no longer applies. Save Station keeps this setup.')
+  }, [activePhotoStationId])
+
+  const registerCreatedStation = useCallback((station: PhotoStation) => {
+    setActivePhotoStationId(station.id)
+    setPhotoStations((current) => [station, ...current.filter((item) => item.id !== station.id)])
+    setStationSuggestions((current) => [{
+      station,
+      match_status: 'exact',
+      width_delta_percent: 0,
+      height_delta_percent: 0,
+      max_corner_drift_px: 0,
+      max_corner_drift_percent: 0,
+      max_side_change_percent: 0,
+      warnings: [],
+    }, ...current.filter((suggestion) => suggestion.station.id !== station.id)])
+    setPhotoStationCount((count) => count + 1)
+    setStationNoticeTone('success')
+    setStationNotice('Station saved.')
+  }, [])
+
+  const stationSuggestionById = useMemo(
+    () => new Map(stationSuggestions.map((suggestion) => [suggestion.station.id, suggestion])),
+    [stationSuggestions],
+  )
+
+  return {
+    activePhotoStationId,
+    cornerOperationBusy,
+    detachStation,
+    finishCornerOperation,
+    handleRedetectCorners,
+    handleStationSelect,
+    photoStationCount,
+    photoStations,
+    redetectingCorners,
+    registerCreatedStation,
+    reloadStations,
+    reusingStationId,
+    saveAsStation,
+    setSaveAsStation,
+    setStationName,
+    stationName,
+    stationNotice,
+    stationNoticeTone,
+    stationSuggestionById,
+    stationsLoadFailed,
+    startCornerOperation,
+  }
+}
+
 export default function TracePage() {
   const router = useRouter()
   const params = useParams()
+  const searchParams = useSearchParams()
+  const { theme } = useTheme()
   const sessionId = params.id as string
+  const captureRequested = searchParams.get('capture') === '1'
+  const fromSaveAndNewLoop = searchParams.get('loop') === '1'
+  const skipToSaveRequested = searchParams.get('skipToSave') === '1'
 
   const [session, setSession] = useState<Session | null>(null)
   const [step, setStep] = useState<Step>('corners')
@@ -62,7 +320,6 @@ export default function TracePage() {
 
   const [corners, setLocalCorners] = useState<Point[]>([])
   const [paperSize, setPaperSize] = useState<PaperSize>('a4')
-  const [imageUrl, setImageUrl] = useState<string>('')
   const [correctedImageUrl, setCorrectedImageUrl] = useState<string>('')
   const [polygons, setPolygons] = useState<Polygon[]>([])
   const [photoWarnings, setPhotoWarnings] = useState<PhotoWarning[]>([])
@@ -79,7 +336,7 @@ export default function TracePage() {
   const methodRef = useRef<HTMLDivElement>(null)
   const [maskUrl, setMaskUrl] = useState<string | null>(null)
   const [maskVersion, setMaskVersion] = useState(0)
-  const [imageVersion, setImageVersion] = useState(Date.now())
+  const [imageVersion, setImageVersion] = useState(() => Date.now())
   const [copied, setCopied] = useState(false)
   const [showPrompt, setShowPrompt] = useState(false)
   const [traceStatus, setTraceStatus] = useState<string | null>(null)
@@ -90,6 +347,43 @@ export default function TracePage() {
   const maskInputRef = useRef<HTMLInputElement>(null)
   const statusInterval = useRef<NodeJS.Timeout | null>(null)
   const polygonsDirtyRef = useRef(false)
+  const [photoStationsEnabled, setPhotoStationsEnabled] = useState(false)
+  // a capture=1 link must not bring the step back while stations are off
+  const hasCaptureStep = photoStationsEnabled && captureRequested
+  const autoSelectedSkipToolsRef = useRef(false)
+
+  const {
+    activePhotoStationId,
+    cornerOperationBusy,
+    detachStation,
+    finishCornerOperation,
+    handleRedetectCorners,
+    handleStationSelect,
+    photoStationCount,
+    photoStations,
+    redetectingCorners,
+    registerCreatedStation,
+    reloadStations,
+    reusingStationId,
+    saveAsStation,
+    setSaveAsStation,
+    setStationName,
+    stationName,
+    stationNotice,
+    stationNoticeTone,
+    stationSuggestionById,
+    stationsLoadFailed,
+    startCornerOperation,
+  } = usePhotoStations({
+    enabled: photoStationsEnabled,
+    sessionId,
+    session,
+    paperSize,
+    setSession,
+    setLocalCorners,
+    setPaperSize,
+    setError,
+  })
 
   useEffect(() => {
     if (!methodOpen) return
@@ -111,9 +405,12 @@ export default function TracePage() {
         setHasEnvKey(keys.google)
         setProviderLabel(keys.provider_label)
         setProviderType(keys.provider)
-        setTracers(keys.tracers || [])
-        if (keys.tracers?.length) setSelectedTracer(keys.tracers[0].id)
-
+        setPhotoStationsEnabled(keys.photo_stations)
+        const availableTracers = keys.tracers || []
+        setTracers(availableTracers)
+        if (availableTracers.length) {
+          setSelectedTracer(getPreferredTracerId(availableTracers) || availableTracers[0].id)
+        }
         if (!keys.google) {
           setProvider('manual')
         }
@@ -149,14 +446,17 @@ export default function TracePage() {
     load()
   }, [sessionId])
 
+  const imageUrl = session
+    ? getImageUrl(step === 'corners' || !correctedImageUrl
+      ? `/storage/${session.original_image_path}`
+      : correctedImageUrl)
+    : ''
+
   useEffect(() => {
-    if (session) {
-      const path = step === 'corners' || !correctedImageUrl
-        ? `/storage/${session.original_image_path}`
-        : correctedImageUrl
-      setImageUrl(getImageUrl(path))
-    }
-  }, [session, step, correctedImageUrl, sessionId])
+    if (!skipToSaveRequested || autoSelectedSkipToolsRef.current || step !== 'edit' || polygons.length === 0) return
+    autoSelectedSkipToolsRef.current = true
+    setIncludedPolygons(new Set(polygons.map((poly) => poly.id)))
+  }, [skipToSaveRequested, step, polygons, setIncludedPolygons])
 
   const singleTracer = tracers.length <= 1
 
@@ -164,18 +464,40 @@ export default function TracePage() {
     polygonsDirtyRef.current = true
   }, [])
 
+  const handleCornersEdited = useCallback((next: Point[]) => {
+    setLocalCorners(next)
+    // the editor also reports a handle that was pressed and released in place
+    const moved = next.length !== corners.length
+      || next.some((point, i) => point.x !== corners[i].x || point.y !== corners[i].y)
+    if (moved) detachStation()
+  }, [corners, detachStation])
+
+  function handlePaperSizePicked(size: PaperSize) {
+    if (size === paperSize) return
+    setPaperSize(size)
+    detachStation()
+  }
+
   async function handleCornersSubmit() {
-    if (corners.length !== 4) return
+    if (corners.length !== 4 || !startCornerOperation()) return
 
     setProcessing(true)
     setError(null)
 
     try {
-      const result = await setCorners(sessionId, corners, paperSize)
+      const result = await setCorners(
+        sessionId,
+        corners,
+        paperSize,
+        photoStationsEnabled && saveAsStation ? stationName : null,
+      )
       setCorrectedImageUrl(result.corrected_image_url)
       setImageVersion(Date.now())
       setPhotoWarnings(result.warnings ?? [])
       setWarningsDismissed(false)
+      if (photoStationsEnabled && result.station) {
+        registerCreatedStation(result.station)
+      }
 
       if (singleTracer && tracers.length === 1) {
         // single tracer: trace immediately without changing step
@@ -188,6 +510,7 @@ export default function TracePage() {
 
         try {
           const tid = tracers[0].id
+          rememberTracerId(tid)
           const traceResult = await traceTools(
             sessionId, 'google',
             hasEnvKey ? undefined : apiKey,
@@ -214,6 +537,7 @@ export default function TracePage() {
       setError(err instanceof Error ? err.message : 'failed to process')
     } finally {
       setProcessing(false)
+      finishCornerOperation()
     }
   }
 
@@ -223,6 +547,7 @@ export default function TracePage() {
       setError('please enter your API key')
       return
     }
+    rememberTracerId(tid)
 
     setProcessing(true)
     setError(null)
@@ -335,7 +660,7 @@ export default function TracePage() {
     }
   }, [])
 
-  async function handleSaveToLibrary() {
+  async function handleSaveToLibrary(nextPath: string = '/') {
     if (includedPolygons.size === 0) return
     setSaving(true)
     setError(null)
@@ -345,7 +670,7 @@ export default function TracePage() {
       await updatePolygons(sessionId, normalized)
       polygonsDirtyRef.current = false
       await saveToolsFromSession(sessionId, Array.from(includedPolygons))
-      router.push('/')
+      router.push(nextPath)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'failed to save tools')
     } finally {
@@ -370,10 +695,15 @@ export default function TracePage() {
     )
   }
 
-  const steps = singleTracer ? ['Corners', 'Save'] : ['Corners', 'Trace', 'Save']
-  const stepIndex = singleTracer
+  const traceSteps = singleTracer ? ['Corners', 'Save'] : ['Corners', 'Trace', 'Save']
+  const steps = hasCaptureStep ? ['Capture', ...traceSteps] : traceSteps
+  const traceStepIndex = singleTracer
     ? (step === 'corners' ? 0 : 1)
     : (step === 'corners' ? 0 : step === 'trace' ? 1 : 2)
+  const stepIndex = hasCaptureStep ? traceStepIndex + 1 : traceStepIndex
+  const saveAndNewPath = activePhotoStationId
+    ? `/trace?station=${encodeURIComponent(activePhotoStationId)}&loop=1`
+    : '/trace'
 
   return (
     <div className="h-[calc(100vh-44px)] flex flex-col w-full">
@@ -381,8 +711,18 @@ export default function TracePage() {
         steps={steps}
         current={stepIndex}
         onStepClick={(i) => {
-          if (i === 0) setStep('corners')
-          else if (!singleTracer && i === 1 && correctedImageUrl) setStep('trace')
+          if (hasCaptureStep && i === 0) {
+            const params = new URLSearchParams()
+            if (activePhotoStationId) {
+              params.set('station', activePhotoStationId)
+            }
+            if (fromSaveAndNewLoop) params.set('loop', '1')
+            router.push(`/trace?${params.toString()}`)
+            return
+          }
+          const traceIndex = hasCaptureStep ? i - 1 : i
+          if (traceIndex === 0) setStep('corners')
+          else if (!singleTracer && traceIndex === 1 && correctedImageUrl) setStep('trace')
         }}
       />
       <div className="flex-1 flex flex-col md:flex-row min-h-0">
@@ -409,7 +749,7 @@ export default function TracePage() {
                   {PAPER_SIZE_OPTIONS.map((option) => (
                     <button
                       key={option.value}
-                      onClick={() => setPaperSize(option.value)}
+                      onClick={() => handlePaperSizePicked(option.value)}
                       className={`h-7 px-2 rounded text-xs font-medium whitespace-nowrap ${
                         paperSize === option.value
                           ? 'bg-surface text-text-primary shadow-sm'
@@ -421,6 +761,115 @@ export default function TracePage() {
                   ))}
                 </div>
               </div>
+
+              {photoStationsEnabled && (
+                <>
+                  <div className="border-t border-border-subtle pt-3">
+                    <button
+                      type="button"
+                      onClick={handleRedetectCorners}
+                      disabled={processing || cornerOperationBusy || !session?.original_image_path}
+                      className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center gap-1.5"
+                    >
+                      {redetectingCorners ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCcw className="w-4 h-4" />}
+                      {redetectingCorners ? 'Detecting...' : 'Redetect Corners'}
+                    </button>
+                  </div>
+
+                  <div className="border-t border-border-subtle pt-3 space-y-2">
+                    <h3 className="text-[10px] font-semibold text-text-muted uppercase tracking-widest">
+                      Photo Station
+                    </h3>
+                    <select
+                      aria-label="Photo station"
+                      value={activePhotoStationId || ''}
+                      onChange={(e) => handleStationSelect(e.target.value)}
+                      disabled={processing || cornerOperationBusy || photoStationCount === 0}
+                      className="w-full h-9 px-2 rounded-[8px] bg-elevated border border-border-subtle text-sm text-text-primary focus:outline-none focus:border-accent"
+                    >
+                      <option value="">
+                        {photoStationCount > 0 ? 'No station' : stationsLoadFailed ? 'Stations unavailable' : 'No stations saved'}
+                      </option>
+                      {activePhotoStationId && !photoStations.some((station) => station.id === activePhotoStationId) && (
+                        <option value={activePhotoStationId}>Station on this photo</option>
+                      )}
+                      {photoStations.map((station) => {
+                        const suggestion = stationSuggestionById.get(station.id)
+                        const matched = Boolean(suggestion)
+                        return (
+                          <option key={station.id} value={station.id} disabled={!matched}>
+                            {station.name} - {paperSizeLabel(station.paper_size)} - {matched ? 'Matched' : 'Not matched'}
+                          </option>
+                        )
+                      })}
+                    </select>
+
+                    {reusingStationId && (
+                      <div className="flex items-center gap-2 text-xs text-text-muted">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-500" />
+                        <span>Reusing station...</span>
+                      </div>
+                    )}
+
+                    {stationsLoadFailed && (
+                      <div role="alert" className="space-y-2">
+                        <p className={cn("text-xs leading-snug", theme === 'dark' ? 'text-amber-300' : 'text-amber-600')}>
+                          Photo stations could not be loaded.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={reloadStations}
+                          disabled={processing || cornerOperationBusy}
+                          className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
+
+                    {photoStationCount === 0 && !stationsLoadFailed && (
+                      <p className="text-xs text-text-muted">
+                        Confirm the first setup, then save it for repeated phone photos.
+                      </p>
+                    )}
+
+                    {/* always mounted: a status region is only announced when its text changes */}
+                    <p role="status" className={cn(
+                      "text-xs leading-snug",
+                      !stationNotice && 'sr-only',
+                      stationNoticeTone === 'success'
+                        ? theme === 'dark' ? 'text-green-400' : 'text-green-700'
+                        : theme === 'dark' ? 'text-amber-300' : 'text-amber-600',
+                    )}>
+                      {stationNotice}
+                    </p>
+
+                    <label className="min-h-11 flex items-center gap-2 text-xs text-text-secondary cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={saveAsStation}
+                        onChange={(e) => setSaveAsStation(e.target.checked)}
+                        className="w-4 h-4 rounded border-border-subtle bg-elevated accent-sky-500"
+                      />
+                      Save Station
+                    </label>
+                    {saveAsStation && (
+                      <div>
+                        <label className="text-xs text-text-primary tracking-[0.3px]" htmlFor="photo-station-name">
+                          Station name
+                        </label>
+                        <input
+                          id="photo-station-name"
+                          type="text"
+                          value={stationName}
+                          onChange={(e) => setStationName(e.target.value)}
+                          className="w-full min-h-11 px-3 mt-1.5 text-sm border border-border-subtle rounded bg-elevated text-text-primary focus:outline-none focus:border-accent"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           )}
 
@@ -448,7 +897,12 @@ export default function TracePage() {
                         return (
                           <button
                             key={t.id}
-                            onClick={() => { setSelectedTracer(t.id); setProvider('google'); setMethodOpen(false) }}
+                            onClick={() => {
+                              setSelectedTracer(t.id)
+                              rememberTracerId(t.id)
+                              setProvider('google')
+                              setMethodOpen(false)
+                            }}
                             className={`w-full text-left px-3 py-1.5 text-xs transition-colors cursor-pointer flex items-center gap-2 ${
                               active ? 'text-accent' : 'text-text-secondary hover:bg-glass-hover hover:text-text-primary'
                             }`}
@@ -572,13 +1026,31 @@ export default function TracePage() {
           {step === 'edit' && (
             <div className="space-y-3">
               <EditHint />
-              <p className="text-xs text-text-muted">
-                {polygons.length === 0
-                  ? 'No tools were detected.'
-                  : includedPolygons.size === 0
-                    ? 'Click outlines to select which tools to save.'
-                    : `${includedPolygons.size} of ${polygons.length} selected. Click to add or remove.`}
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="min-w-0 text-xs text-text-muted">
+                  {polygons.length === 0
+                    ? 'No tools were detected.'
+                    : `${includedPolygons.size} of ${polygons.length} selected.`}
+                </p>
+                {polygons.length > 0 && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setIncludedPolygons(new Set(polygons.map((p) => p.id)))}
+                      className="rounded border border-border-subtle px-2 py-0.5 text-[11px] font-medium text-text-secondary hover:bg-elevated hover:text-text-primary transition-colors"
+                    >
+                      All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIncludedPolygons(new Set())}
+                      className="rounded border border-border-subtle px-2 py-0.5 text-[11px] font-medium text-text-secondary hover:bg-elevated hover:text-text-primary transition-colors"
+                    >
+                      None
+                    </button>
+                  </div>
+                )}
+              </div>
 
               {polygons.length > 0 && (
                 <div className="text-xs space-y-0.5">
@@ -671,7 +1143,7 @@ export default function TracePage() {
           {step === 'corners' && (
             <button
               onClick={handleCornersSubmit}
-              disabled={corners.length !== 4 || processing}
+              disabled={corners.length !== 4 || processing || cornerOperationBusy}
               className="btn-primary w-full py-2 text-sm inline-flex items-center justify-center gap-1.5"
             >
               {processing && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -713,13 +1185,23 @@ export default function TracePage() {
           {step === 'edit' && (
             <>
               <button
-                onClick={handleSaveToLibrary}
+                onClick={() => handleSaveToLibrary()}
                 disabled={includedPolygons.size === 0 || saving}
                 className="btn-primary w-full py-2 text-sm inline-flex items-center justify-center gap-1.5"
               >
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                 {saving ? 'Saving...' : includedPolygons.size === 0 ? 'Select tools to save' : `Save ${includedPolygons.size} tool${includedPolygons.size === 1 ? '' : 's'}`}
               </button>
+              {photoStationsEnabled && (
+                <button
+                  onClick={() => handleSaveToLibrary(saveAndNewPath)}
+                  disabled={includedPolygons.size === 0 || saving}
+                  className="btn-secondary w-full py-2 text-sm inline-flex items-center justify-center gap-1.5"
+                >
+                  {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {saving ? 'Saving...' : 'Save and New'}
+                </button>
+              )}
               <button
                 onClick={() => setStep('trace')}
                 className="btn-secondary w-full py-1.5 text-sm inline-flex items-center justify-center"
@@ -737,7 +1219,7 @@ export default function TracePage() {
           <PaperCornerEditor
             imageUrl={imageUrl}
             corners={corners}
-            onCornersChange={setLocalCorners}
+            onCornersChange={handleCornersEdited}
           />
         )}
 

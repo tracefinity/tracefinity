@@ -97,37 +97,42 @@ export default function ProjectPage() {
   const { deleteTarget: deleteBinId, requestDelete: requestBinDelete, clearDelete: clearBinDelete } = useDeleteConfirmation<string>()
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    loadData()
-  }, [projectId])
-
-  async function loadData() {
+  // the page stays mounted when the address names another project
+  const [prevProjectId, setPrevProjectId] = useState(projectId)
+  if (projectId !== prevProjectId) {
+    setPrevProjectId(projectId)
     setLoading(true)
     setError(null)
-    try {
-      const [p, t, b, allProjects, h] = await Promise.all([
-        getProject(projectId),
-        listTools(),
-        listBins(),
-        listProjects(),
-        getProjectHealth(projectId).catch(() => null),
-      ])
-      const savedAddToolsOpen = window.localStorage.getItem('tracefinity.project.addToolsOpen')
-      setProject(p)
-      setProjectDefaultConfig(buildBinConfig(p.default_bin_config || getDefaultBinDefaults()))
-      setProjectDefaultsStatus(null)
-      setProjects(allProjects)
-      setTools(t)
-      setBins(b)
-      setHealthIssues(h?.issues || [])
-      setAddToolsOpen(p.tool_ids.length === 0 ? true : savedAddToolsOpen !== null ? savedAddToolsOpen === 'true' : true)
-      setSelectedBinToolIds(new Set())
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'failed to load project')
-    } finally {
-      setLoading(false)
-    }
   }
+
+  useEffect(() => {
+    async function loadData() {
+      try {
+        const [p, t, b, allProjects, h] = await Promise.all([
+          getProject(projectId),
+          listTools(),
+          listBins(),
+          listProjects(),
+          getProjectHealth(projectId).catch(() => null),
+        ])
+        const savedAddToolsOpen = window.localStorage.getItem('tracefinity.project.addToolsOpen')
+        setProject(p)
+        setProjectDefaultConfig(buildBinConfig(p.default_bin_config || getDefaultBinDefaults()))
+        setProjectDefaultsStatus(null)
+        setProjects(allProjects)
+        setTools(t)
+        setBins(b)
+        setHealthIssues(h?.issues || [])
+        setAddToolsOpen(p.tool_ids.length === 0 ? true : savedAddToolsOpen !== null ? savedAddToolsOpen === 'true' : true)
+        setSelectedBinToolIds(new Set())
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'failed to load project')
+      } finally {
+        setLoading(false)
+      }
+    }
+    loadData()
+  }, [projectId])
 
   const {
     projectToolIds,
