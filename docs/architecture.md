@@ -107,7 +107,7 @@ select a namespace by header. Accounts live in `users.json` and hashed auth
 tokens in `auth_tokens.json`, both at the storage root beside the per-user
 directories. See [auth.md](auth.md).
 
-PlacedTools sync with their library source on bin load (`GET /bins/{id}`) via `bin_service.sync_placed_tools()`. Edits to a tool's points, finger holes, or name propagate to all bins that use it. The position offset is preserved.
+PlacedTools sync with their library source on bin load (`GET /bins/{id}`) via `bin_service.sync_placed_tools()`, and nowhere else; the bin page uses the placed tools it receives. Edits to a tool's points, finger holes, interior rings, or name propagate to all bins that use it. The position offset and rotation are preserved.
 
 Projects do not own tools or bins. Tools keep `project_ids`, bins keep `project_id`, and project health/repair endpoints keep those links consistent when records are renamed, deleted, or manually edited. Drawer placements follow the bin links: detaching or deleting a bin drops its placement from every sketch, and repair prunes placements for bins that are no longer linked.
 
