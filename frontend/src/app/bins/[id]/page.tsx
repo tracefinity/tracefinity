@@ -212,7 +212,8 @@ export default function BinPage() {
     }
   }, [binId, placedTools.length, generationKey, gridLimitError, flushSave])
 
-  useEffect(() => {
+  // updated in the commit, so the load's 100ms timer never calls a stale copy
+  useLayoutEffect(() => {
     doGenerateRef.current = doGenerate
   }, [doGenerate])
 

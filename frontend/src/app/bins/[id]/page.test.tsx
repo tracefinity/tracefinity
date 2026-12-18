@@ -130,9 +130,17 @@ describe('bin page load', () => {
   })
 
   it('saves placed tools unchanged before the first generation', async () => {
+    // setImmediate stays real: react's act() resolves on it
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    })
     render(<BinPage />)
 
-    await waitFor(() => expect(mocks.generateBinStl).toHaveBeenCalled())
+    // act holds renders and effects until it ends, so let the load land first,
+    // then pass both generation triggers: the 100ms load timer and the 1s debounce
+    await advance(0)
+    await advance(1000)
+    expect(mocks.generateBinStl).toHaveBeenCalled()
     expect(mocks.updateBin).toHaveBeenCalled()
     expect(mocks.updateBin.mock.calls[0][1].placed_tools).toEqual([placed])
   })
