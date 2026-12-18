@@ -6,6 +6,11 @@ describe('bin export labels', () => {
     expect(binExportLabels({ splitCount: 1, hasInsert: false }).stl).toBe('STL')
   })
 
+  // a partial bins layout can leave a single piece, which still comes zipped
+  it('names a one-piece zip after the bin', () => {
+    expect(binExportLabels({ splitCount: 1, hasInsert: false })).toEqual({ stl: 'STL', zip: 'ZIP (bin)' })
+  })
+
   it('names the bin and its insert in the zip of an unsplit bin', () => {
     expect(binExportLabels({ splitCount: 1, hasInsert: true })).toEqual({ stl: 'STL', zip: 'ZIP (bin + insert)' })
   })
