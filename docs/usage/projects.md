@@ -87,13 +87,13 @@ Expand a linked bin to see which tools are placed in it. Tools from outside the 
 
 ## Drawer plans
 
-The **Drawer plans** section at the bottom of the project page lists every plan for this project. Click **New plan** to add one -- a project can hold as many as you like, for example one per drawer or a few variants of the same drawer you want to compare. Click a plan to open it, rename it by clicking its name in the breadcrumb, and delete it with the trash icon. Deleting a plan only removes the arrangement; the bins stay in the project.
+The **Drawer plans** section at the bottom of the project page lists every plan for this project. Click **New plan** to add one. A project can hold as many as you like, for example one per drawer or a few variants of the same drawer you want to compare. Click a plan to open it, rename it by clicking its name in the breadcrumb, and delete it with the trash icon. Deleting a plan only removes the arrangement; the bins stay in the project.
 
 ### Setting the drawer size
 
 The drawer size is optional. Click **Set drawer size** and enter the width and depth in gridfinity units (1 to 40, in 0.5 steps). The sidebar shows the equivalent millimetres, so a 420 x 336 mm drawer is 10 x 8 units. **Clear drawer size** clears the dimensions and all bin placements, but keeps the named plan and the project bins.
 
-Bins snap to whole gridfinity units. A bin configured with a **half-grid base** snaps to half units instead, matching the 21mm cells it actually sits on -- there is nothing to switch on in the planner.
+Bins snap to whole gridfinity units. A bin configured with a **half-grid base** snaps to half units instead, matching the 21mm cells it actually sits on. There is nothing to switch on in the planner.
 
 ### Placing bins
 
@@ -104,7 +104,7 @@ Bins snap to whole gridfinity units. A bin configured with a **half-grid base** 
 - **D** or the copy icon duplicates the selected bin.
 - **Delete** or the trash icon takes it back out of the drawer.
 
-A bin can be placed as often as you like -- the list shows how many copies of it are in the drawer, and the **x** icon next to a bin removes all of them at once.
+A bin can be placed as often as you like. The list shows how many copies of it are in the drawer, and the **x** icon next to a bin removes all of them at once.
 
 ### Highlight colours
 

@@ -2,7 +2,7 @@
 
 ## How it works
 
-After you mark the paper corners and select a paper size, the image is perspective-corrected using the corner positions, then processed by an AI model to generate silhouette masks for each tool.
+After you mark the paper corners and select a paper size, the image is perspective-corrected using the corner positions, then processed by the tracer model to generate silhouette masks for each tool.
 
 When only one tracer backend is configured, tracing starts automatically after corners are set. When multiple tracers are available (via the `TRACERS` env var, or, with no `TRACERS` and no API key, the three local models), a dropdown appears letting you choose which tracer to use before starting.
 
@@ -53,10 +53,10 @@ After tracing, mask previews are shown for each detected tool. Use these to chec
 
 ## When tracing goes wrong
 
-The AI handles most tool shapes well, but may struggle with:
+The tracer handles most tool shapes well, but may struggle with:
 
-- **Very thin tools** (needles, drill bits) -- outlines may be incomplete or broken.
-- **Reflective or transparent tools** -- the mask may include reflections or miss transparent sections.
-- **Overlapping tools** -- tools touching or overlapping may be merged into a single outline.
+- **Very thin tools** (needles, drill bits): outlines may be incomplete or broken.
+- **Reflective or transparent tools**: the mask may include reflections or miss transparent sections.
+- **Overlapping tools**: tools touching or overlapping may be merged into a single outline.
 
 If a trace is not right, you can edit the vertices manually in the tool editor, or upload a corrected mask.
