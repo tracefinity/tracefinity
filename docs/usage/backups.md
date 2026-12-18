@@ -14,11 +14,13 @@ storage/
     tools.json              # saved tool definitions (polygons, metadata)
     bins.json               # bin configurations (dimensions, placed tools, labels)
     bin-projects.json       # project groupings and status
+    photo-stations.json     # saved photo stations
     uploads/                # original uploaded photos
     processed/              # perspective-corrected images, masks
     outputs/                # generated STLs and 3MF files
     tools/                  # tool thumbnail images
     bins/                   # bin preview images
+    station-photos/         # photos kept by photo stations
 ```
 
 Everything is plain JSON and image files. No binary database format. Back up

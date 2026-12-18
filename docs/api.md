@@ -68,6 +68,20 @@ administrator session keeps all of it. See [auth.md](auth.md).
 
 Trace and mask-trace responses include the final visible `Polygon.label` values for the trace result. When `TOOL_LABEL_PROVIDER=ollama`, the backend attempts optional naming before persisting the session; naming failures keep the generic `tool N` labels.
 
+## Photo stations
+- `GET /api/photo-stations` - list stations, most recently updated first
+- `GET /api/photo-stations/{id}` - get station
+- `POST /api/photo-stations` - save a session's corners and paper size as a station
+- `PATCH /api/photo-stations/{id}` - update name, paper size or corners
+- `DELETE /api/photo-stations/{id}` - delete station and its photo
+- `GET /api/sessions/{id}/station-suggestions` - stations within 2% of the session photo's size, best match first, with warnings
+- `POST /api/sessions/{id}/reuse-corners` - apply a station's corners and paper size to the session
+- `POST /api/sessions/{id}/redetect-corners` - detect the paper corners again and drop the applied station
+
+`POST /api/upload` also takes the form fields `station_id`, which applies that station's corners, paper size and capture area, and `capture_crop`, a JSON `{x, y, width, height}` in fractions of the image that crops the upload. `POST /api/sessions/{id}/corners` takes `save_station_name` to save the confirmed corners as a new station.
+
+Unless `PHOTO_STATIONS` is on, these routes return `404`, as does a request that sets one of these fields. See [Camera capture and photo stations](usage/photo-stations.md).
+
 ## Tools (library)
 - `GET /api/tools` - list tools
 - `GET /api/tools/{id}` - get tool
@@ -108,13 +122,14 @@ bypass this queue.
 A project holds any number of drawer plans in `sketches`, each `{id, name, target_grid_x, target_grid_y, bin_layout, created_at, updated_at}` with its own grid of 1-40 units. Records written before multiple plans existed are migrated on load: their project-level grid and layout become a single sketch. `bin_layout` is a list of `{id, bin_id, x, y, rotation, color}` placements on the project drawer grid. `x`/`y` are gridfinity units from the top-left in 0.5 steps, `rotation` is 0, 90, 180 or 270, and `color` is an optional `#rrggbb` highlight. Every placement must reference a bin linked to the project; the same bin may be placed several times, so placement ids must be unique (the server generates one when omitted). Placements are dropped automatically when a bin is detached or deleted. `GET /api/bins` reports `grid_x`, `grid_y`, `height_units`, `half_grid_base` and `preview_tools` so a drawer plan can draw bin footprints, their contents and the snap step each bin allows.
 
 ## API Keys and tracer status
-- `GET /api-keys` - returns current provider and available tracers
+- `GET /api/api-keys` - returns current provider and available tracers
 
 Response fields:
 - `google` (bool): true when the server can trace without a user-supplied key (cloud env key, local, or remote).
 - `provider` (string|null): one of `gemini` | `local` | `remote`.
 - `provider_label` (string|null): human label for the primary tracer, e.g. `Replicate`.
 - `tracers` (array): `{id, label}` entries. Remote tracers include `{"id":"replicate","label":"Replicate"}` and `{"id":"fal","label":"fal.ai"}` when the respective tokens are configured.
+- `photo_stations` (bool): true when `PHOTO_STATIONS` is on.
 
 ## Meta
 - `GET /api/version` - running app version. Release images report the release tag (e.g. `0.6.0`), dev images `dev-<sha>`, local runs `dev`. Returns 404 when `SHOW_APP_VERSION=false`.
