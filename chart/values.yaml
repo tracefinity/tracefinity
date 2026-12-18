@@ -16,6 +16,7 @@ env:
   STL_GENERATION_CONCURRENCY: "" # Positive integer; empty means unlimited
   TRACEFINITY_ONNX_PROVIDER: "" # Local ONNX provider: auto, cuda, or cpu
   GEMINI_IMAGE_MODEL: "" # Gemini model for mask generation
+  PHOTO_STATIONS: "" # true turns on camera capture and photo stations; the camera needs HTTPS or localhost
 
 # envFrom can reference existing Secrets or ConfigMaps
 envFrom: []

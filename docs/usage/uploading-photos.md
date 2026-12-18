@@ -37,7 +37,7 @@ One scale suits an object whose outline forms at a single height. Where parts of
 
 After you confirm the paper corners, Tracefinity checks the photo and flags problems that reduce trace accuracy:
 
-- **Camera too close** -- estimated from the photo's EXIF data. Close shots exaggerate outlines of thick tools (a 15 mm-thick tool shot from 25 cm traces roughly 6% oversized). Shoot from 60 cm or higher. Skipped when the photo has no EXIF data (e.g. screenshots), or when its EXIF records a different pixel size than the file has, as after a crop or resize. An editor that rewrites the EXIF size hides the crop, and the estimate then reads too close.
+- **Camera too close** -- estimated from the photo's EXIF data. Close shots exaggerate outlines of thick tools (a 15 mm-thick tool shot from 25 cm traces roughly 6% oversized). Shoot from 60 cm or higher. Skipped when the photo has no EXIF data (e.g. screenshots and [camera captures](photo-stations.md)), or when its EXIF records a different pixel size than the file has, as after a crop or resize. An editor that rewrites the EXIF size hides the crop, and the estimate then reads too close.
 - **Paper cut off** -- a paper corner sits at or beyond the photo edge.
 - **Extreme perspective** -- a strong camera angle degrades edge accuracy even after correction.
 
@@ -49,7 +49,7 @@ JPG, PNG, WebP, and HEIC. Uploads are limited to 20 MB and 64 megapixels by
 default. Self-hosted instances can tune these limits with `MAX_UPLOAD_MB` and
 `MAX_IMAGE_PIXELS`.
 
-Images are automatically downscaled to a maximum of 2048px on the longest edge. Original uploads are deleted after perspective correction; only the corrected image is retained.
+Images are automatically downscaled to a maximum of 2048px on the longest edge. Original uploads are deleted after perspective correction; only the corrected image is retained, along with a copy for any [photo station](photo-stations.md#saving-a-station) saved from the photo.
 
 ## Paper size
 

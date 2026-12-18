@@ -74,6 +74,7 @@ By default, Tracefinity uses [IS-Net](https://github.com/xuebinqin/DIS) for loca
 | `TRACEFINITY_ONNX_PROVIDER` | `auto` | Local ONNX provider: `auto`, `cuda`, or `cpu` |
 | `GEMINI_IMAGE_MODEL` | `gemini-3.1-flash-image-preview` | Gemini model for mask generation (see below) |
 | `TOOL_LABEL_PROVIDER` | `none` | Optional automatic tool naming: `ollama` (local vision model) or `openrouter` (any OpenAI-compatible endpoint via `OPENROUTER_URL`). See [Tool naming](docs/tool-naming.md) |
+| `PHOTO_STATIONS` | `false` | Set `true` for camera capture and reusable photo stations. See [Camera capture and photo stations](docs/usage/photo-stations.md) |
 | `SHOW_APP_VERSION` | `true` | Show the running version in the settings popover. Set to `false` to hide it |
 | `AUTH_MODE` | `native` | Authentication mode: `native` (cookie login), `proxy` (trusted reverse proxy, deprecated), or `open` (no authentication, trusted networks only). See [Authentication](docs/auth.md) |
 | `AUTH_SECRET` | auto-generated | Encrypts 2FA secrets at rest. Auto-generated into the storage volume when unset |
@@ -258,6 +259,7 @@ Step-by-step usage guides covering each part of the workflow:
 - [Guides](docs/guides/README.md)
 - [Getting started](docs/usage/getting-started.md)
 - [Uploading photos](docs/usage/uploading-photos.md)
+- [Camera capture and photo stations](docs/usage/photo-stations.md)
 - [Tracing](docs/usage/tracing.md)
 - [Tool editor](docs/usage/tool-editor.md)
 - [Tool library](docs/usage/tool-library.md)
