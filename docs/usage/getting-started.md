@@ -24,7 +24,7 @@ Without an API key, tracing uses a local model (IS-Net by default). See [tracing
 2. Photograph from above. Directly overhead gives the best scale accuracy.
 3. From the home page, drag and drop your photo onto the uploader (or click to browse). JPG, PNG, WebP, and HEIC are accepted.
 4. Drag the four corner handles onto the paper edges. Select A4, Letter, A3, or Tabloid.
-5. Tracing starts automatically. The AI generates silhouette masks for each tool, typically in a few seconds.
+5. Tracing starts automatically. The model generates silhouette masks for each tool, typically in a few seconds.
 6. Click to select which traced tools to keep. Selected tools are saved to your library.
 
 The paper is for scale only. Tools can extend beyond the paper edges and will still be traced.
@@ -33,10 +33,10 @@ From there, edit outlines in the tool editor, add cutouts, then drop tools into 
 
 ## Navigating the app
 
-- **Home** -- tool library and bin list. Search, sort, rename, and delete tools. Create new bins.
-- **Tool editor** -- click any saved tool to edit its outline, add cutouts (finger holes, pockets), flip, rotate, and export SVG.
-- **Bin editor** -- configure gridfinity dimensions, drag tools in from the library, add text labels, and export STL/3MF.
-- **Projects** -- group related tools and bins together. Track status (active, ready to print, printed, archived). Useful for planning drawer layouts across multiple bins.
+- **Home**: tool library and bin list. Search, sort, rename, and delete tools. Create new bins.
+- **Tool editor**: click any saved tool to edit its outline, add cutouts (finger holes, pockets), flip, rotate, and export SVG.
+- **Bin editor**: configure gridfinity dimensions, drag tools in from the library, add text labels, and export STL/3MF.
+- **Projects**: group related tools and bins together. Track status (active, ready to print, printed, archived). Useful for planning drawer layouts across multiple bins.
 
 ## Session persistence
 

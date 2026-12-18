@@ -4,13 +4,13 @@ Open the editor by clicking a tool in your library. The toolbar controls what ha
 
 ## Editing modes
 
-**Select** -- drag vertices and cutouts to reposition them.
+**Select**: drag vertices and cutouts to reposition them.
 
-**Add point** -- click on an edge to insert a new vertex. Disabled in smooth mode.
+**Add point**: click on an edge to insert a new vertex. Disabled in smooth mode.
 
-**Remove** -- click a vertex to delete it. Disabled when the shape has 3 or fewer vertices, or in smooth mode.
+**Remove**: click a vertex to delete it. Disabled when the shape has 3 or fewer vertices, or in smooth mode.
 
-**Fill in** -- only appears when the tool has interior rings (donut shapes). Click a ring to fill it solid.
+**Fill in**: only appears when the tool has interior rings (donut shapes). Click a ring to fill it solid.
 
 ## Cutouts
 
@@ -39,9 +39,9 @@ The editor always opens in the **Accurate** view so the editable vertices are
 visible. Toggle the canvas preview using the Accurate/Smooth buttons; this does
 not change which outline bins and exports use.
 
-**Accurate** -- the raw traced polygon with all vertices. You can add, remove, and drag points.
+**Accurate**: the raw traced polygon with all vertices. You can add, remove, and drag points.
 
-**Smooth** -- a simplified outline. A slider controls smoothing aggressiveness: range 0 to 1, step 0.05. Uses physically bounded Chaikin subdivision, which stays within the control polygon without bowing long straight runs. Vertex editing is unavailable in this preview.
+**Smooth**: a simplified outline. A slider controls smoothing aggressiveness: range 0 to 1, step 0.05. Uses physically bounded Chaikin subdivision, which stays within the control polygon without bowing long straight runs. Vertex editing is unavailable in this preview.
 
 Use the separate **Output: Smooth/Accurate** button to choose which outline is
 used for bins and SVG exports. This preference is saved with the tool.

@@ -4,11 +4,11 @@ Every tool you save from a trace session goes into your library on the app home 
 
 ## Actions
 
-- **Open the editor** -- click a tool to edit its outline, add cutouts, or transform it.
-- **Search** -- filter tools by name (case-insensitive).
-- **Sort** -- by date created or alphabetically.
-- **Rename** -- click the tool name to edit it inline.
-- **Delete** -- remove the tool permanently.
+- **Open the editor**: click a tool to edit its outline, add cutouts, or transform it.
+- **Search**: filter tools by name (case-insensitive).
+- **Sort**: by date created or alphabetically.
+- **Rename**: click the tool name to edit it inline.
+- **Delete**: remove the tool permanently.
 
 ## Assignment and placement
 
