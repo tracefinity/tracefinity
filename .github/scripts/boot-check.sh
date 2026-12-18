@@ -1,6 +1,6 @@
 #!/bin/sh
 # boots an image, checks that nginx answers for the backend and the frontend,
-# and that the app user can write where models download
+# and that any user can write where models download
 set -eu
 
 image=${1:?usage: boot-check.sh <image>}
@@ -37,9 +37,20 @@ wait_for /api/auth/status
 wait_for /login
 grep -q '<html' "$body_file" || fail "/login answered without a page"
 
-# weights download on first use, as the app user
-docker exec -u tracefinity "$name" sh -c '
-  for dir in "$U2NET_HOME" "$TRANSPARENT_BACKGROUND_FILE_PATH/.transparent-background"; do
-    touch "$dir/.write-check" && rm "$dir/.write-check" || exit 1
-  done' || fail "the app user cannot write the model directories"
-echo "the app user can write the model directories"
+# weights download on first use. --user runs the app as an arbitrary uid, so
+# check as one. transparent-background picks its own directory: given a
+# checkpoint that does not exist, it creates the directory and its config,
+# then raises FileNotFoundError without downloading anything
+check_user=12345:12345
+docker exec -u "$check_user" "$name" sh -c \
+  'touch "$U2NET_HOME/.write-check" && rm "$U2NET_HOME/.write-check"' ||
+  fail "an arbitrary user cannot write U2NET_HOME"
+docker exec -i -u "$check_user" "$name" python - <<'EOF' || fail "transparent-background cannot create its model directory"
+from transparent_background import Remover
+
+try:
+    Remover(mode="base", device="cpu", ckpt="/nonexistent/ckpt.pth")
+except FileNotFoundError:
+    pass
+EOF
+echo "an arbitrary user can write the model directories"
