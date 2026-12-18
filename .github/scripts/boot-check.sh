@@ -1,5 +1,6 @@
 #!/bin/sh
-# boots an image and checks that nginx answers for the backend and the frontend
+# boots an image, checks that nginx answers for the backend and the frontend,
+# and that the app user can write where models download
 set -eu
 
 image=${1:?usage: boot-check.sh <image>}
@@ -35,3 +36,10 @@ wait_for() {
 wait_for /api/auth/status
 wait_for /login
 grep -q '<html' "$body_file" || fail "/login answered without a page"
+
+# weights download on first use, as the app user
+docker exec -u tracefinity "$name" sh -c '
+  for dir in "$U2NET_HOME" "$TRANSPARENT_BACKGROUND_FILE_PATH/.transparent-background"; do
+    touch "$dir/.write-check" && rm "$dir/.write-check" || exit 1
+  done' || fail "the app user cannot write the model directories"
+echo "the app user can write the model directories"
