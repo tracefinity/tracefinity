@@ -73,7 +73,7 @@ Reference for AI agents. Check here before suggesting new features or claiming s
 - Text labels with emboss/recess options
 - Label editing (text, font size, emboss depth)
 - Per-tool cutout depth override
-- Auto-centre tools in expanded grids
+- Auto-centre placed tools as a group while auto-size is on
 - Centre view (fit all to viewport)
 
 ## Export

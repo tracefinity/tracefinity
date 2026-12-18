@@ -263,7 +263,7 @@ export default function BinPage() {
     setPlacedTools(updated)
   }, [])
 
-  // auto-size: fit grid to bounding box of all placed tools, recentre if grid changes
+  // auto-size: fit grid to bounding box of all placed tools and keep it centred
   if (!isDragging && requiredGridSize && !requiredGridError) {
     const { x: needX, y: needY, minX, minY, maxX, maxY } = requiredGridSize
 
