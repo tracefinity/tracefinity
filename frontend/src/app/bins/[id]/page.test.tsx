@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import BinPage from './page'
 import { buildBinConfig } from '@/lib/binDefaults'
 import { DISPLAY_SCALE } from '@/lib/constants'
@@ -102,6 +102,12 @@ const bin: BinData = {
   created_at: null,
 }
 
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+}
+
 describe('bin page load', () => {
   beforeEach(() => {
     mocks.getBin.mockReset().mockResolvedValue(structuredClone(bin))
@@ -110,7 +116,10 @@ describe('bin page load', () => {
     mocks.generateBinStl.mockReset().mockResolvedValue({ stl_url: '/bins/bin-1/bin.stl', split_count: 1 })
   })
 
-  afterEach(cleanup)
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
 
   it('draws placed tool holes where the server returned them', async () => {
     const { container } = render(<BinPage />)
@@ -136,10 +145,17 @@ describe('bin page load', () => {
       zip_url: '/bins/bin-1/bin_parts.zip',
       insert_stl_url: '/bins/bin-1/bin_insert.stl',
     })
+    // setImmediate stays real: react's act() resolves on it
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    })
     render(<BinPage />)
 
-    // under load, generation can start from the page's 1s debounce
-    fireEvent.click(await screen.findByRole('button', { name: 'Export' }, { timeout: 3000 }))
+    // act holds renders and effects until it ends, so let the load land first,
+    // then pass both generation triggers: the 100ms load timer and the 1s debounce
+    await advance(0)
+    await advance(1000)
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
     const menu = screen.getByRole('button', { name: 'Insert STL' }).parentElement!
     expect(within(menu).getAllByRole('button').map(item => item.textContent))
       .toEqual(['STL', 'ZIP (bin + insert)', 'Insert STL'])
