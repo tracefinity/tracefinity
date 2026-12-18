@@ -8,6 +8,7 @@ import { BinPreview3D } from '@/components/BinPreview3D'
 import { ToolBrowser } from '@/components/ToolBrowser'
 import { getBin, updateBin, generateBinStl, getBinStlUrl, getBinZipUrl, getBinThreemfUrl, getBinInsertUrl, getImageUrl, listTools, updateTool } from '@/lib/api'
 import { buildBinConfig, createPartialBinsValues, getDefaultBinConfig, resetDefaultBinConfig, saveDefaultBinConfig } from '@/lib/binDefaults'
+import { binExportLabels } from '@/lib/binExports'
 import { downloadExport } from '@/lib/download'
 import type { BinConfig, BinData, PlacedTool, TextLabel } from '@/types'
 import { Download, Loader2, Package, ChevronDown, Check, TriangleAlert } from 'lucide-react'
@@ -432,6 +433,7 @@ export default function BinPage() {
   const hasExports = !gridLimitError && !saving && !generating
     && generationKey === generatedKey
     && (stlUrl || zipUrl || threemfUrl || insertStlUrl)
+  const exportLabels = binExportLabels({ splitCount, hasInsert: insertStlUrl !== null })
 
   return (
     <div className="h-[calc(100vh-44px)] flex">
@@ -521,7 +523,7 @@ export default function BinPage() {
                       className="w-full text-left px-3 py-1.5 text-[11px] text-text-secondary hover:bg-glass-hover hover:text-text-primary transition-colors cursor-pointer flex items-center gap-2"
                     >
                       <Package className="w-3 h-3" />
-                      {zipUrl ? 'Full STL' : 'STL'}
+                      {exportLabels.stl}
                     </button>
                   )}
                   {zipUrl && (
@@ -530,7 +532,7 @@ export default function BinPage() {
                       className="w-full text-left px-3 py-1.5 text-[11px] text-text-secondary hover:bg-glass-hover hover:text-text-primary transition-colors cursor-pointer flex items-center gap-2"
                     >
                       <Package className="w-3 h-3" />
-                      ZIP ({splitCount} parts)
+                      {exportLabels.zip}
                     </button>
                   )}
                   {threemfUrl && (
