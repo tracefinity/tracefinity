@@ -180,7 +180,7 @@ When no API key is configured, Tracefinity runs a local salient object detection
 
 Paper corner detection runs [U2-Net Portable](https://github.com/xuebinqin/U-2-Net) alongside the tracer. RAM figures include both models. U2-Net loads at startup; a tracer loads the first time it is used and stays loaded, so each tracer used adds its memory. All local models require ONNX Runtime, which needs **AVX** CPU instructions. On non-AVX CPUs (some older VMs, Atoms), U2-Net is skipped (paper detection falls back to OpenCV-only, less accurate) and local tracers are unavailable. Remote tracers (Gemini, Replicate, fal) work regardless.
 
-**Minimum RAM: 2GB** (IS-Net). BiRefNet Lite needs **13GB**. With `TRACERS` unset all three are offered, so on a smaller host set `TRACERS` to the models that fit, such as `TRACERS=isnet`. See [Resource Requirements](docs/resource-requirements.md) for full details including Docker memory limits and platform support.
+**Minimum RAM: 2GB** (IS-Net). BiRefNet Lite needs **13GB**. With `TRACERS` unset and no API key or token, all three are offered, so on a smaller host set `TRACERS` to the models that fit, such as `TRACERS=isnet`. See [Resource Requirements](docs/resource-requirements.md) for full details including Docker memory limits and platform support.
 
 #### Optional: NVIDIA CUDA acceleration
 
