@@ -4,6 +4,10 @@ const SCOPE_LABELS = new Set([
   'scope:out-of-scope',
 ]);
 
+// maintainers' comments are not new interest; "close with comment" delivers
+// its comment with the issue already closed
+const MAINTAINER_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+
 function isCanonicalScopeRequest(issue) {
   return (
     !issue.pull_request &&
@@ -17,7 +21,9 @@ module.exports = async function flagScopeRetriage({ github, context }) {
     context.eventName === 'issue_comment' &&
     payload.action === 'created' &&
     payload.issue.state === 'closed' &&
-    !payload.issue.locked;
+    !payload.issue.locked &&
+    !MAINTAINER_ASSOCIATIONS.has(payload.comment.author_association);
+  // a reopening carries no association for its sender to filter maintainers by
   const isReopening =
     context.eventName === 'issues' && payload.action === 'reopened';
 
