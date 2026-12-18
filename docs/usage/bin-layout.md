@@ -42,7 +42,7 @@ Labels can be dragged to reposition and have a rotation handle.
 
 ## Auto-size grid
 
-Enabled by default. The grid automatically expands or contracts to fit all placed tools with clearance. Tools are recentred when the grid changes. Turn it off in the sidebar to set grid dimensions manually.
+Enabled by default. The grid automatically expands or contracts to fit all placed tools with clearance, and the tools are kept centred as a group. Whenever the bounding box of their outlines is more than 0.5 mm off the bin's centre along either axis, every tool moves by the same amount to centre it, whether or not the grid changed. This waits until a drag ends, so moving or rotating a tool off-centre shifts the whole layout back when you let go. Text labels are not moved. Turn auto-size off in the sidebar to set grid dimensions manually and place tools off-centre.
 
 ## Recentre
 
