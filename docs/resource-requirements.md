@@ -8,11 +8,13 @@ Two models run simultaneously: a tracer for tool outlines and U2-Net Portable fo
 |-|-|-|
 | IS-Net (default) | ~0.5GB | ~2GB |
 | InSPyReNet | ~4GB | ~6GB |
-| BiRefNet Lite | ~6GB | ~8GB |
+| BiRefNet Lite | ~12.5GB | ~13GB |
 | Gemini API | none (remote) | ~2GB |
 | Replicate / fal | none (remote) | ~2GB |
 
-RAM figures are measured in Linux containers with both models loaded. Models load at startup and stay resident.
+The figures for local tracers are peaks measured in Linux containers (linux/arm64) with U2-Net and that one tracer loaded. BiRefNet Lite grows over its first two traces and then holds steady, with 4 CPUs or 14.
+
+U2-Net loads at startup. Each tracer loads the first time someone traces with it and stays loaded until the container restarts, so memory adds up across the tracers used. With `TRACERS` unset and no API keys, the trace page offers IS-Net, BiRefNet Lite and InSPyReNet. On a host with less memory than a model needs, leave that model out of `TRACERS`.
 
 ## CPU
 
@@ -26,7 +28,7 @@ On CPUs without AVX (some older VMs, Atoms, low-power NAS boxes):
 
 All local models run on CPU by default. No GPU needed. NVIDIA CUDA acceleration is optionally available for faster inference (see README). Intel Arc and AMD ROCm GPUs are not supported.
 
-ARM is supported: the Docker image ships linux/arm64 builds. Raspberry Pi 4/5 with 4GB+ RAM works (IS-Net or a remote tracer).
+ARM is supported: the Docker image ships linux/arm64 builds, and the figures above apply. On a 4GB machine, set `TRACERS=isnet` or use a remote tracer: under a 3.5GB limit, a trace with BiRefNet Lite or InSPyReNet runs the backend out of memory.
 
 ## Disk
 
@@ -49,14 +51,14 @@ A volume with 1GB free is plenty for a personal tool library of a few hundred to
 Sensible `--memory` defaults based on tracer choice:
 
 ```bash
-# IS-Net or remote tracer (Gemini/Replicate/fal)
-docker run --memory=3g -p 3000:3000 -v ./data:/app/storage ghcr.io/tracefinity/tracefinity
+# IS-Net, or a remote tracer (Gemini/Replicate/fal) in place of isnet
+docker run --memory=3g -e TRACERS=isnet -p 3000:3000 -v ./data:/app/storage ghcr.io/tracefinity/tracefinity
 
 # InSPyReNet
-docker run --memory=8g -p 3000:3000 -v ./data:/app/storage ghcr.io/tracefinity/tracefinity
+docker run --memory=8g -e TRACERS=inspyrenet -p 3000:3000 -v ./data:/app/storage ghcr.io/tracefinity/tracefinity
 
 # BiRefNet Lite
-docker run --memory=10g -p 3000:3000 -v ./data:/app/storage ghcr.io/tracefinity/tracefinity
+docker run --memory=16g -e TRACERS=birefnet-lite -p 3000:3000 -v ./data:/app/storage ghcr.io/tracefinity/tracefinity
 ```
 
 Headroom above the model figures accounts for OpenCV image processing, STL generation, and the Node.js frontend server.
@@ -90,7 +92,7 @@ resources:
     memory: "3Gi"
 ```
 
-For BiRefNet Lite, request 8Gi with a limit of 10Gi. The 128Mi placeholder in early Helm values is not viable for any configuration.
+For BiRefNet Lite, request 14Gi with a limit of 16Gi. The 128Mi placeholder in early Helm values is not viable for any configuration.
 
 ## Volume Permissions
 
@@ -113,6 +115,6 @@ The `--user` flag still works for platforms that support it directly.
 | Platform | Status |
 |-|-|
 | linux/amd64 | Supported |
-| linux/arm64 | Supported (Apple Silicon via Docker Desktop, Pi 4/5) |
+| linux/arm64 | Supported (arm64 Linux hosts, and Apple Silicon via Docker Desktop) |
 | macOS (from source) | Works on Intel and Apple Silicon |
 | Windows (from source) | Works via WSL2 or native Python/Node |

@@ -53,7 +53,7 @@ docker run -p 3000:3000 -v ./data:/app/storage --user "$(id -u):$(id -g)" ghcr.i
 
 With a remote provider the corrected paper crop is sent to that provider for masking. When a tool overhangs the sheet the crop grows past the paper edge and is sent again, so some of the surrounding photo can go to the provider in a second or third request. fal is called with `sync_mode`, so the result is not kept in request history; Replicate API predictions (including the input image) auto-purge after about an hour, which is the only retention control Replicate exposes (it has no API to delete them sooner).
 
-The Docker image supports **linux/amd64** and **linux/arm64**. Apple Silicon Macs run arm64 natively via Docker Desktop. ARM devices need at least 2GB RAM (for U2-Net paper detection), so a Raspberry Pi 4/5 with 4GB+ works.
+The Docker image supports **linux/amd64** and **linux/arm64**. Apple Silicon Macs run arm64 natively via Docker Desktop. Memory needs are the same on both; see [Tracing Modes](#tracing-modes).
 
 Open http://localhost:3000
 
@@ -143,7 +143,7 @@ helm install tracefinity oci://ghcr.io/tracefinity/charts/tracefinity \
   -f values.yaml
 ```
 
-> **Note:** The local tracing models load at startup and require at least 2GB of memory. Set resource limits accordingly — see [Tracing Modes](#tracing-modes) for per-model RAM requirements.
+> **Note:** Paper detection loads at startup, and each local tracer loads the first time it is used and then stays loaded. Allow at least 2GB, more for BiRefNet Lite or InSPyReNet: see [Tracing Modes](#tracing-modes) for per-model RAM requirements.
 
 ### From Source
 
@@ -175,12 +175,12 @@ When no API key is configured, Tracefinity runs a local salient object detection
 | Model | Speed (CPU) | Min RAM | Quality | Notes |
 |-|-|-|-|-|
 | [IS-Net](https://github.com/xuebinqin/DIS) (default) | ~0.8s | 2GB | Good | Fastest, lowest memory |
-| [BiRefNet Lite](https://github.com/ZhengPeng7/BiRefNet) | ~3.6s | 8GB | Best | Handles reflections and shiny surfaces well |
+| [BiRefNet Lite](https://github.com/ZhengPeng7/BiRefNet) | ~3.6s | 13GB | Best | Handles reflections and shiny surfaces well |
 | [InSPyReNet](https://github.com/plemeri/InSPyReNet) | ~2.8s | 6GB | Good | Apple Silicon (MPS) support |
 
-Paper corner detection runs [U2-Net Portable](https://github.com/xuebinqin/U-2-Net) alongside the tracer. RAM figures include both models. All models load at startup. All local models require ONNX Runtime, which needs **AVX** CPU instructions. On non-AVX CPUs (some older VMs, Atoms), U2-Net is skipped (paper detection falls back to OpenCV-only, less accurate) and local tracers are unavailable. Remote tracers (Gemini, Replicate, fal) work regardless.
+Paper corner detection runs [U2-Net Portable](https://github.com/xuebinqin/U-2-Net) alongside the tracer. RAM figures include both models. U2-Net loads at startup; a tracer loads the first time it is used and stays loaded, so each tracer used adds its memory. All local models require ONNX Runtime, which needs **AVX** CPU instructions. On non-AVX CPUs (some older VMs, Atoms), U2-Net is skipped (paper detection falls back to OpenCV-only, less accurate) and local tracers are unavailable. Remote tracers (Gemini, Replicate, fal) work regardless.
 
-**Minimum RAM: 2GB** (IS-Net). BiRefNet Lite needs **8GB**. See [Resource Requirements](docs/resource-requirements.md) for full details including Docker memory limits and platform support.
+**Minimum RAM: 2GB** (IS-Net). BiRefNet Lite needs **13GB**. With `TRACERS` unset and no API key or token, all three are offered, so on a smaller host set `TRACERS` to the models that fit, such as `TRACERS=isnet`. See [Resource Requirements](docs/resource-requirements.md) for full details including Docker memory limits and platform support.
 
 #### Optional: NVIDIA CUDA acceleration
 
