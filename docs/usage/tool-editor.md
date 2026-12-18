@@ -14,7 +14,7 @@ Open the editor by clicking a tool in your library. The toolbar controls what ha
 
 ## Cutouts
 
-The cutout dropdown provides five pocket types. Click on the canvas to place one.
+The cutout dropdown provides six pocket types. Click on the canvas to place one.
 
 | Type | Default size | Shape |
 |-|-|-|
@@ -23,6 +23,7 @@ The cutout dropdown provides five pocket types. Click on the canvas to place one
 | Cylinder | 10mm radius | Flat-bottomed circular pocket |
 | Square | 20mm side | Square pocket |
 | Rectangle | 30 x 20mm | Rectangular pocket |
+| Filleted rectangle | 30 x 20mm | Rectangular pocket whose floor curves up at the two sides along its height (the 20mm sides at the default size) |
 
 Once placed:
 
