@@ -122,10 +122,10 @@ Response fields:
 ## File serving
 - `GET /api/files/{session_id}/bin.stl` - session STL
 - `GET /api/files/{session_id}/bin.3mf` - session 3MF
-- `GET /api/files/{session_id}/bin_parts.zip` - session split parts
+- `GET /api/files/{session_id}/bin_parts.zip` - session ZIP: the split parts, or the whole bin, plus the insert STL when there is one
 - `GET /api/files/bins/{bin_id}/bin.stl` - bin STL
 - `GET /api/files/bins/{bin_id}/bin.3mf` - bin 3MF
-- `GET /api/files/bins/{bin_id}/bin_parts.zip` - bin split parts
+- `GET /api/files/bins/{bin_id}/bin_parts.zip` - bin ZIP: the split parts, or the whole bin, plus the insert STL when there is one
 
 Exports are subject to the retention sweep (`STL_RETENTION_HOURS`, see
 [stl-generation.md](stl-generation.md)); a purged file returns `404` until the

@@ -27,7 +27,7 @@ The insert has no openings for cutouts. A cutout beside the tool works as before
 
 ## 4. Export and print
 
-With the insert on, the **Export** menu lists **Full STL** for the bin, **Insert STL** for the insert, and a ZIP that holds both. The 3D preview draws the insert in orange.
+With the insert on, the **Export** menu lists **STL** for the bin, **Insert STL** for the insert, and **ZIP (bin + insert)**, which holds both. A bin [split for your bed](bigger-than-your-bed.md) lists **Full STL** for the whole bin and **ZIP (2 parts + insert)**, which holds the pieces and the insert. The 3D preview draws the insert in orange.
 
 Print the insert flat, as it comes out of the file, in your contrasting colour. Pick an **Insert Height** that is a whole number of layers: the default 1.0 mm is five 0.2 mm layers.
 

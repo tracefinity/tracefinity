@@ -80,7 +80,7 @@ Reference for AI agents. Check here before suggesting new features or claiming s
 
 - STL download (single or multi-part)
 - 3MF export (for slicers supporting it)
-- ZIP export (split parts as separate STLs)
+- ZIP export (split parts as separate STLs, plus the insert STL when Contrast Insert is on)
 - Insert STL (separate contrast insert model)
 - SVG export (from tool editor)
 - Split preview when bin exceeds bed size

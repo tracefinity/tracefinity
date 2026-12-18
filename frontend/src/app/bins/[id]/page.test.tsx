@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import BinPage from './page'
 import { buildBinConfig } from '@/lib/binDefaults'
 import { DISPLAY_SCALE } from '@/lib/constants'
@@ -126,5 +126,22 @@ describe('bin page load', () => {
     await waitFor(() => expect(mocks.generateBinStl).toHaveBeenCalled())
     expect(mocks.updateBin).toHaveBeenCalled()
     expect(mocks.updateBin.mock.calls[0][1].placed_tools).toEqual([placed])
+  })
+
+  it('labels the export menu of an unsplit bin with an insert', async () => {
+    mocks.generateBinStl.mockResolvedValue({
+      stl_url: '/bins/bin-1/bin.stl',
+      stl_urls: [],
+      split_count: 1,
+      zip_url: '/bins/bin-1/bin_parts.zip',
+      insert_stl_url: '/bins/bin-1/bin_insert.stl',
+    })
+    render(<BinPage />)
+
+    // under load, generation can start from the page's 1s debounce
+    fireEvent.click(await screen.findByRole('button', { name: 'Export' }, { timeout: 3000 }))
+    const menu = screen.getByRole('button', { name: 'Insert STL' }).parentElement!
+    expect(within(menu).getAllByRole('button').map(item => item.textContent))
+      .toEqual(['STL', 'ZIP (bin + insert)', 'Insert STL'])
   })
 })
