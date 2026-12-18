@@ -60,8 +60,8 @@ RUN mkdir -p /app/storage/uploads /app/storage/processed /app/storage/outputs
 RUN groupadd -r -g 1000 tracefinity && \
     useradd -r -u 1000 -g tracefinity -d /app -s /sbin/nologin tracefinity
 
-# model cache inside /app so it's writable by any user
-RUN mkdir -p /app/.u2net
+# model caches inside /app so they're writable by any user
+RUN mkdir -p /app/.u2net /app/.transparent-background
 
 # nginx: move pid and logs to /tmp so non-root can write them
 RUN rm -f /etc/nginx/sites-enabled/default
@@ -144,7 +144,7 @@ stderr_logfile_maxbytes=0
 SUPERVISOR_EOF
 
 # make all runtime-writable directories accessible to any UID
-RUN chmod -R 777 /app/storage /app/.u2net /app/.next && \
+RUN chmod -R 777 /app/storage /app/.u2net /app/.transparent-background /app/.next && \
     chmod -R 777 /var/lib/nginx /var/log/nginx && \
     mkdir -p /tmp/nginx /tmp/supervisor && chmod 777 /tmp/nginx /tmp/supervisor
 
@@ -165,6 +165,8 @@ ENV APP_VERSION=${APP_VERSION}
 ENV GEMINI_IMAGE_MODEL="gemini-3-pro-image-preview"
 ENV STORAGE_PATH=/app/storage
 ENV U2NET_HOME=/app/.u2net
+# inspyrenet keeps its weights in $TRANSPARENT_BACKGROUND_FILE_PATH/.transparent-background
+ENV TRANSPARENT_BACKGROUND_FILE_PATH=/app
 ENV NUMBA_CACHE_DIR=/tmp/numba_cache
 ENV HOME=/app
 

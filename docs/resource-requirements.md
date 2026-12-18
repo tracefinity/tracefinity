@@ -35,7 +35,7 @@ Storage scales with usage. Rough sizing:
 | What | Size |
 |-|-|
 | Docker image | ~2.4GB on arm64, ~2.7GB on amd64 |
-| Model weights (first use) | ~500MB downloaded |
+| Model weights (first use) | up to ~775MB: IS-Net 179MB, BiRefNet Lite 224MB and InSPyReNet 368MB, each on its first trace, plus 5MB for paper detection |
 | Per photo (corrected + masks) | ~2-5MB |
 | Per tool (JSON + SVG) | ~10-50KB |
 | Per bin (JSON + STL/3MF) | ~1-10MB |
