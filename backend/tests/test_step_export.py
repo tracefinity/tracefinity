@@ -149,6 +149,28 @@ def test_step_chamfers_tool_outline_and_finger_hole(tmp_path):
     assert solid.is_inside((0, 0, 6.95))
 
 
+@pytest.mark.parametrize("magnet_depth", [2.4, 5.2])
+def test_sloped_chamfer_and_magnet_holes_share_one_solid(tmp_path, magnet_depth):
+    config = GenerateRequest(
+        grid_x=2, grid_y=1, height_units=3, cutout_depth=12, cutout_chamfer=2,
+        magnets=True, magnet_depth=magnet_depth,
+    )
+    # Different X and Y scales twist the strips along the sloping edges.
+    tool = ScaledPolygon("tool", [(12, 21), (42, 11), (72, 21), (42, 31)], "Tool")
+    path = tmp_path / "diamond.step"
+    mesh, _ = render([tool], config, path.with_suffix(".stl"))
+    solid, = import_step(path).solids()
+    assert mesh.is_volume and solid.is_valid
+    assert mesh.volume == pytest.approx(solid.volume, rel=0.002)
+    assert solid.is_inside((15, 5.5, 18.9))
+    assert not solid.is_inside((15, 5.5, 20.9))
+    assert solid.is_inside((0, 0, 8.9))
+    assert not solid.is_inside((0, 0, 9.1))
+    for x in (-34, 34):
+        assert not solid.is_inside((x, 13, magnet_depth - 0.1))
+        assert solid.is_inside((x, 13, magnet_depth + 0.1))
+
+
 def test_step_insert_is_separate_and_preserves_fit(tmp_path):
     config = GenerateRequest(grid_x=1, grid_y=1, height_units=3, cutout_depth=6,
                              insert_enabled=True, insert_height=1.5, insert_clearance=0.5)

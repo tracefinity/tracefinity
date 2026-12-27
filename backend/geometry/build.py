@@ -1,4 +1,4 @@
-"""Build the locked worker with the edge-index fix for cad-kernel's STEP writer."""
+"""Build the locked worker with the versioned cad-kernel optimizations."""
 
 import json
 import shutil
@@ -22,7 +22,7 @@ def build():
     # dependency before applying the patch so other builds keep their sources.
     patched = staging / "cad-kernel"
     shutil.copytree(source, patched, dirs_exist_ok=True)
-    patch = ROOT / f"cad-kernel-{kernel['version']}-step.patch"
+    patch = ROOT / f"cad-kernel-{kernel['version']}.patch"
     subprocess.run(["git", "apply", "--no-index", str(patch)], cwd=patched, check=True)
 
     manifest = (ROOT / "Cargo.toml").read_text()

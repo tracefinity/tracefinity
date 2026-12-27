@@ -9,10 +9,11 @@ STEP and STL files. Print-bed splitting operates on the CAD solid before
 meshing the pieces, and 3MF packages the tessellated base and label materials.
 
 Docker builds the worker as part of the image. Source installs can use
-`make geometry`, which builds the release binary with Cargo. The build applies an edge-index
-fix with Git to a private copy of cad-kernel 0.8.0. The versioned patch indexes
-edge uses once instead of scanning every face for every edge. On a kernel upgrade,
-check for native indexing and remove the patch when available. Verify geometry
+`make geometry`, which builds the release binary with Cargo. The build applies a versioned
+patch with Git to a private copy of cad-kernel 0.8.0. It indexes edge uses
+once for STEP, evaluates bilinear chamfer surfaces directly and computes
+straight intersections with level planes analytically. On a kernel upgrade,
+check for native equivalents and remove superseded changes. Verify geometry
 and dense-outline timings before upgrading. Set
 `GEOMETRY_WORKER_PATH` to the built executable if installing it elsewhere.
 
@@ -35,6 +36,11 @@ at most 0.001 mm. The saved layout keeps its original angles.
 Chamfered pockets use the points from outline smoothing directly. Further
 corner fitting is reserved for smooth pockets without chamfers. This keeps
 the chamfer width on each axis and avoids extra spline surfaces.
+
+When all cuts clear the base, the worker can build the feet and upper shell
+in parallel. It joins the matching caps 0.1 mm above the feet and removes
+the internal faces before tessellation and STEP export. Partial bins, deep
+magnets and cuts that reach the join use the full shell.
 
 The worker writes STEP through a temporary file. A STEP writer error leaves
 STL available and reports a warning. A later generation retries the missing

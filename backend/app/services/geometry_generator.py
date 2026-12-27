@@ -11,7 +11,7 @@ from app.config import settings
 from app.services.geometry_inputs import build_job
 
 logger = logging.getLogger(__name__)
-STL_GEOMETRY_VERSION = 13
+STL_GEOMETRY_VERSION = 14
 
 
 class GeometryError(ValueError):

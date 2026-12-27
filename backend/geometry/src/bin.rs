@@ -26,9 +26,9 @@ pub struct Bin {
     pub insert: Brep,
 }
 
-fn stock(job: &Job, top: f64) -> Result<Brep, String> {
+fn shell(job: &Job, top: f64, bottom: f64) -> Result<Brep, String> {
     let profile = |inset: f64| rounded([0.; 2], job.size.map(|d| d - 2. * inset), RADIUS);
-    let shell = extrude(&profile(0.), BASE, top)?;
+    let shell = extrude(&profile(0.), bottom, top)?;
     if !job.lip {
         return Ok(shell);
     }
@@ -221,7 +221,7 @@ fn finger(f: &Finger, wall: f64, top: f64) -> Result<Vec<Brep>, String> {
 pub fn generate(job: &Job) -> Result<Bin, String> {
     let wall = job.wall_top;
     let top = wall + if job.lip { job.rim + LIP_TOP } else { 0. };
-    let mut stock = stock(job, top)?;
+
     let mut cutters = Vec::new();
     if let Some(floor) = job.blank_floor {
         let inset = job.wall.max(if job.lip { LIP_INSET } else { 0. });
@@ -247,26 +247,52 @@ pub fn generate(job: &Job) -> Result<Bin, String> {
         cutters.retain(|c| !c.faces.is_empty());
     }
 
-    if job.trim.is_empty() && job.recessed.iter().all(|c| c.low > BASE + TOL) {
+    let regular = job.trim.is_empty() && job.recessed.iter().all(|c| c.low > BASE + TOL);
+    // Split through solid material only. This keeps the feet out of every
+    // pocket Boolean and lets both halves build independently. The matching
+    // caps are removed when gluing, leaving a single solid.
+    let seam = BASE + 0.1;
+    let mut stock = if regular
+        && job.blank_floor.is_none()
+        && job.magnet[1] + MARGIN < seam - TOL
+        && job.recessed.iter().all(|c| c.low > seam + TOL)
+        && wall > seam + TOL
+        && cutters.iter().all(|c| c.bounds().0[2] > seam + TOL)
+    {
+        let inset = if job.lip { LIP_INSET } else { 0. };
+        std::thread::scope(|scope| {
+            let base = scope.spawn(|| {
+                let slab = extrude(&rounded([0.; 2], job.size, RADIUS), BASE, seam)?;
+                add_feet(slab, job)
+            });
+            let upper = carve(
+                shell(job, top, seam)?,
+                cutters,
+                wall,
+                job.size.map(|d| d - 2. * inset),
+                RADIUS,
+                seam,
+            )?;
+            let lower = base.join().map_err(|_| "base generation panicked")??;
+            glued(&upper, &lower, TOL).ok_or_else(|| "base seam mismatch".to_string())
+        })?
+    } else if regular {
+        let body = shell(job, top, BASE)?;
         if job.blank_floor.is_some() || cutters.iter().any(|c| c.bounds().0[2] <= BASE + TOL) {
-            stock = subtract(stock, &cutters, "bin pocket")?;
-            stock = add_feet(stock, job)?;
+            add_feet(subtract(body, &cutters, "bin pocket")?, job)?
         } else {
             let inset = if job.lip { LIP_INSET } else { 0. };
-            // Add feet before local cavities so the foot union sees the simple
-            // stock. Wall openings still use the same native Boolean solver.
-            stock = add_feet(stock, job)?;
-            stock = carve(
-                stock,
+            carve(
+                add_feet(body, job)?,
                 cutters,
                 wall,
                 job.size.map(|d| d - 2. * inset),
                 RADIUS,
                 BASE,
-            )?;
+            )?
         }
     } else {
-        stock = add_feet(stock, job)?;
+        let mut stock = add_feet(shell(job, top, BASE)?, job)?;
         let trims = job.trim.iter().map(simple).collect::<Result<Vec<_>, _>>()?;
         stock = subtract(stock, &trims, "partial bin")?;
         for plate in &job.bridges {
@@ -277,8 +303,8 @@ pub fn generate(job: &Job) -> Result<Bin, String> {
             )?;
             stock = boolean(stock, &bridge, Op::Union, "partial bin bridge")?;
         }
-        stock = subtract(stock, &cutters, "bin pocket")?;
-    }
+        subtract(stock, &cutters, "bin pocket")?
+    };
     let recessed = job
         .recessed
         .iter()
