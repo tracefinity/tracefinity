@@ -8,11 +8,13 @@ Two models run simultaneously: a tracer for tool outlines and U2-Net Portable fo
 |-|-|-|
 | IS-Net (default) | ~0.5GB | ~2GB |
 | InSPyReNet | ~4GB | ~6GB |
-| BiRefNet Lite | ~6GB | ~8GB |
+| BiRefNet Lite | ~12.5GB | ~13GB |
 | Gemini API | none (remote) | ~2GB |
 | Replicate / fal | none (remote) | ~2GB |
 
-RAM figures are measured in Linux containers with both models loaded. Models load at startup and stay resident.
+The figures for local tracers are peaks measured in Linux containers (linux/arm64) with U2-Net and that one tracer loaded. BiRefNet Lite grows over its first two traces and then holds steady, with 4 CPUs or 14.
+
+U2-Net loads at startup. Each tracer loads the first time someone traces with it and stays loaded until the container restarts, so memory adds up across the tracers used. With `TRACERS` unset and no API keys, the trace page offers IS-Net, BiRefNet Lite and InSPyReNet. On a host with less memory than a model needs, leave that model out of `TRACERS`.
 
 ## CPU
 
@@ -26,7 +28,7 @@ On CPUs without AVX (some older VMs, Atoms, low-power NAS boxes):
 
 All local models run on CPU by default. No GPU needed. NVIDIA CUDA acceleration is optionally available for faster inference (see README). Intel Arc and AMD ROCm GPUs are not supported.
 
-ARM is supported: the Docker image ships linux/arm64 builds. Raspberry Pi 4/5 with 4GB+ RAM works (IS-Net or a remote tracer).
+ARM is supported: the Docker image ships linux/arm64 builds, and the figures above apply. On a 4GB machine, set `TRACERS=isnet` or use a remote tracer: under a 3.5GB limit, a trace with BiRefNet Lite or InSPyReNet runs the backend out of memory.
 
 ## Disk
 
@@ -34,11 +36,13 @@ Storage scales with usage. Rough sizing:
 
 | What | Size |
 |-|-|
-| Docker image | ~2.5GB (includes model weights) |
-| Model weights (from-source, first run) | ~500MB downloaded |
+| Docker image | ~2.4GB on arm64, ~2.7GB on amd64 |
+| Model weights (first use) | up to ~775MB: IS-Net 179MB, BiRefNet Lite 224MB and InSPyReNet 368MB, each on its first trace, plus 5MB for paper detection |
 | Per photo (corrected + masks) | ~2-5MB |
 | Per tool (JSON + SVG) | ~10-50KB |
 | Per bin (JSON + STL/3MF) | ~1-10MB |
+
+The image holds no model weights. They download when first needed into the container under `/app`, not the storage volume, so a recreated container downloads them again.
 
 A volume with 1GB free is plenty for a personal tool library of a few hundred tools and dozens of bins. Scale accordingly for shared instances.
 
@@ -47,14 +51,14 @@ A volume with 1GB free is plenty for a personal tool library of a few hundred to
 Sensible `--memory` defaults based on tracer choice:
 
 ```bash
-# IS-Net or remote tracer (Gemini/Replicate/fal)
-docker run --memory=3g -p 3000:3000 -v ./data:/app/storage ghcr.io/tracefinity/tracefinity
+# IS-Net, or a remote tracer (Gemini/Replicate/fal) in place of isnet
+docker run --memory=3g -e TRACERS=isnet -p 3000:3000 -v ./data:/app/storage ghcr.io/tracefinity/tracefinity
 
 # InSPyReNet
-docker run --memory=8g -p 3000:3000 -v ./data:/app/storage ghcr.io/tracefinity/tracefinity
+docker run --memory=8g -e TRACERS=inspyrenet -p 3000:3000 -v ./data:/app/storage ghcr.io/tracefinity/tracefinity
 
 # BiRefNet Lite
-docker run --memory=10g -p 3000:3000 -v ./data:/app/storage ghcr.io/tracefinity/tracefinity
+docker run --memory=16g -e TRACERS=birefnet-lite -p 3000:3000 -v ./data:/app/storage ghcr.io/tracefinity/tracefinity
 ```
 
 Headroom above the model figures accounts for OpenCV image processing, STL generation, and the Node.js frontend server.
@@ -88,17 +92,21 @@ resources:
     memory: "3Gi"
 ```
 
-For BiRefNet Lite, request 8Gi with a limit of 10Gi. The 128Mi placeholder in early Helm values is not viable for any configuration.
+For BiRefNet Lite, request 14Gi with a limit of 16Gi. The 128Mi placeholder in early Helm values is not viable for any configuration.
 
-## Volume Permissions (Unraid / TrueNAS)
+## Volume Permissions
 
-The container runs as UID 1000 by default. On NAS platforms where the host volume is owned by a different user (e.g. `nobody:users` / 99:100 on Unraid), set `PUID` and `PGID` to match:
+The application runs as UID 1000 by default. Starting the container as root, with `--user 0:0` or `user: "0:0"`, does not change that: the entrypoint switches to `PUID`/`PGID` (default 1000:1000) before starting the application. Images before 0.5.1 ran the application as root in that case.
+
+On NAS platforms where the host volume is owned by a different user (e.g. `nobody:users` / 99:100 on Unraid), set `PUID` and `PGID` to match:
 
 ```bash
 docker run -p 3000:3000 -e PUID=99 -e PGID=100 -v /mnt/user/appdata/tracefinity:/app/storage ghcr.io/tracefinity/tracefinity
 ```
 
-When these variables are set, the entrypoint remaps the internal `tracefinity` user to the given UID/GID and chowns `/app/storage` before starting the application. When unset, behaviour is identical to previous releases (UID 1000:1000).
+The entrypoint remaps the internal `tracefinity` user to `PUID`/`PGID`, recursively changes the owner of `/app/storage` to match when it differs, and stops with an error if that user still cannot write to it.
+
+On Synology, shared-folder permissions decide who can write, not file ownership, so a container user without read/write permission on the shared folder is refused even when it owns the files. Set `PUID` to a DSM account and `PGID` to one of its groups, where the account or that group has read/write permission on the folder. The container carries only `PGID`, not the account's other groups, so permission that comes through another group (such as `administrators`) does not apply. Over SSH, `id <account>` prints the account's UID and groups.
 
 The `--user` flag still works for platforms that support it directly.
 
@@ -107,6 +115,6 @@ The `--user` flag still works for platforms that support it directly.
 | Platform | Status |
 |-|-|
 | linux/amd64 | Supported |
-| linux/arm64 | Supported (Apple Silicon via Docker Desktop, Pi 4/5) |
+| linux/arm64 | Supported (arm64 Linux hosts, and Apple Silicon via Docker Desktop) |
 | macOS (from source) | Works on Intel and Apple Silicon |
 | Windows (from source) | Works via WSL2 or native Python/Node |

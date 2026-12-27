@@ -8,7 +8,9 @@ From the bin editor, click **Export** to open the download menu. Available forma
 
 Standard mesh format. Works with every slicer (PrusaSlicer, Cura, OrcaSlicer, etc.).
 
-If the bin is too large for the configured bed size or the bin is separated by the partial bins configuration, the export menu shows **Full STL** (the merged file) and **ZIP** (split parts as separate STLs). The split count is shown in the sidebar banner.
+If the bin is too large for the configured bed size or the bin is separated by the partial bins configuration, it is split. The export menu then shows **Full STL** (the merged file) and a ZIP with one STL per part, labelled with the part count, such as **ZIP (2 parts)**. The split count is also shown in the sidebar banner. A partial bins layout that leaves a single piece still exports it in a ZIP, shown as **ZIP (bin)**.
+
+With **Contrast Insert** on, the ZIP also holds the insert STL. A split bin then shows **ZIP (2 parts + insert)**. A bin that is not split shows **STL** and **ZIP (bin + insert)**, which holds the bin STL and the insert STL.
 
 ### 3MF
 

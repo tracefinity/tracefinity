@@ -57,6 +57,9 @@ def sync_placed_tools(bin_data, user_tools) -> bool:
             pt.points = new_points
             pt.finger_holes = new_fh
             pt.interior_rings = new_rings
+            changed = True
+
+        if pt.name != tool.name:
             pt.name = tool.name
             changed = True
 

@@ -26,25 +26,25 @@ same physical maximum.
 
 ## Toggles
 
-**Magnet holes** -- recesses in the bin base for magnets. On by default.
+**Magnet holes**: recesses in the bin base for magnets. On by default.
 
-**Corners only** -- magnet holes only at the four outer corners instead of all grid positions.
+**Corners only**: magnet holes only at the four outer corners instead of all grid positions.
 
-**Stacking lip** -- raised rim so bins stack securely. On by default. Adds approximately 4.4mm to total height without reducing maximum cutout depth.
+**Stacking lip**: raised rim so bins stack securely. On by default. Adds approximately 4.4mm to total height without reducing maximum cutout depth.
 
-**Raise lip** -- extends the wall and stacking lip upward by this many units (7mm each) above the floor face, leaving the interior open. Use it for shallow bins where a tool protrudes above the floor: the raised lip lets a stacked bin clear the protruding tool. 0 = standard (lip sits at the floor face). Shown only when the stacking lip is on.
+**Raise lip**: extends the wall and stacking lip upward by this many units (7mm each) above the floor face, leaving the interior open. Use it for shallow bins where a tool protrudes above the floor: the raised lip lets a stacked bin clear the protruding tool. 0 = standard (lip sits at the floor face). Shown only when the stacking lip is on.
 
-**Contrast insert** -- generates a separate STL to print in a different colour. The pocket is deepened automatically to accommodate the insert thickness.
+**Contrast insert**: generates a separate STL to print in a different colour. The pocket is deepened automatically to accommodate the insert thickness.
 
-**Partial Bins** -- disables individual grid cells, removing them from the shell.
+**Partial Bins**: disables individual grid cells, removing them from the shell.
 
-**Connect Base** -- disabled cells keep the base plate connected instead of being fully removed.
+**Connect Base**: disabled cells keep the base plate connected instead of being fully removed.
 
-**Retain outer wall** -- keeps the outer bin wall around the full perimeter when connect base is on.
+**Retain outer wall**: keeps the outer bin wall around the full perimeter when connect base is on.
 
 ## Auto grid sizing
 
-On by default. When enabled, grid width and depth automatically adjust to fit all placed tools, and the grid width/depth sliders are disabled. Toggle it off to set grid size manually; the sliders become active again.
+On by default and saved per bin. When enabled, grid width and depth automatically adjust to fit all placed tools, the tools are [kept centred](bin-layout.md#auto-size-grid), and the grid width/depth sliders are disabled. Toggle it off to set grid size and tool positions manually; the sliders become active again and stay active when you reopen the bin.
 
 Bins can be up to 25 units on either axis with a 100-cell grid footprint. Long, narrow bins are supported and are split according to the configured bed size. If an auto-sized layout exceeds either safety limit, Tracefinity keeps saving the tool placement but pauses preview and export until the tools are reduced or rearranged.
 
@@ -52,8 +52,8 @@ Bins can be up to 25 units on either axis with a 100-cell grid footprint. Long, 
 
 Defaults can be saved at two levels:
 
-- **Global** -- stored in browser localStorage. Apply to all new bins. Set from the bin editor or settings page.
-- **Per-project** -- stored on the project via the API. Override global defaults for bins created within that project.
+- **Global**: stored in browser localStorage. Apply to all new bins. Set from the bin editor or settings page.
+- **Per-project**: stored on the project via the API. Override global defaults for bins created within that project.
 
 Use "Save as defaults" to capture the current bin config. Use "Reset defaults" to restore factory settings (2x2 grid, 4u height, magnets on, stacking lip on).
 

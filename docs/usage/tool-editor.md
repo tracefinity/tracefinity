@@ -4,17 +4,17 @@ Open the editor by clicking a tool in your library. The toolbar controls what ha
 
 ## Editing modes
 
-**Select** -- drag vertices and cutouts to reposition them.
+**Select**: drag vertices and cutouts to reposition them.
 
-**Add point** -- click on an edge to insert a new vertex. Disabled in smooth mode.
+**Add point**: click on an edge to insert a new vertex. Disabled in smooth mode.
 
-**Remove** -- click a vertex to delete it. Disabled when the shape has 3 or fewer vertices, or in smooth mode.
+**Remove**: click a vertex to delete it. Disabled when the shape has 3 or fewer vertices, or in smooth mode.
 
-**Fill in** -- only appears when the tool has interior rings (donut shapes). Click a ring to fill it solid.
+**Fill in**: only appears when the tool has interior rings (donut shapes). Click a ring to fill it solid.
 
 ## Cutouts
 
-The cutout dropdown provides five pocket types. Click on the canvas to place one.
+The cutout dropdown provides six pocket types. Click on the canvas to place one.
 
 | Type | Default size | Shape |
 |-|-|-|
@@ -23,6 +23,7 @@ The cutout dropdown provides five pocket types. Click on the canvas to place one
 | Cylinder | 10mm radius | Flat-bottomed circular pocket |
 | Square | 20mm side | Square pocket |
 | Rectangle | 30 x 20mm | Rectangular pocket |
+| Filleted rectangle | 30 x 20mm | Rectangular pocket whose floor curves up at the two sides along its height (the 20mm sides at the default size) |
 
 Once placed:
 
@@ -38,9 +39,9 @@ The editor always opens in the **Accurate** view so the editable vertices are
 visible. Toggle the canvas preview using the Accurate/Smooth buttons; this does
 not change which outline bins and exports use.
 
-**Accurate** -- the raw traced polygon with all vertices. You can add, remove, and drag points.
+**Accurate**: the raw traced polygon with all vertices. You can add, remove, and drag points.
 
-**Smooth** -- a simplified outline. A slider controls smoothing aggressiveness: range 0 to 1, step 0.05. Uses physically bounded Chaikin subdivision, which stays within the control polygon without bowing long straight runs. Vertex editing is unavailable in this preview.
+**Smooth**: a simplified outline. A slider controls smoothing aggressiveness: range 0 to 1, step 0.05. Uses physically bounded Chaikin subdivision, which stays within the control polygon without bowing long straight runs. Vertex editing is unavailable in this preview.
 
 Use the separate **Output: Smooth/Accurate** button to choose which outline is
 used for bins and SVG exports. This preference is saved with the tool.
@@ -51,6 +52,7 @@ used for bins and SVG exports. This preference is saved with the tool.
 - Flip horizontally or vertically.
 - Auto-rotate: finds the rotation angle that minimises the bounding box. Runs on the backend.
 - Free-rotate by dragging the rotation handle near the centroid.
+- Size: the width and height fields show the outline's bounding box in mm. Type a measured width or height and press Enter to scale the whole outline to match, keeping its proportions. A percentage scales it relative to its current size, then the field returns to 100. Leaving a field without pressing Enter discards what was typed. Cutouts move with the outline but keep their own size.
 
 ## Grid snap
 

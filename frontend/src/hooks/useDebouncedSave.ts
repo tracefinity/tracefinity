@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 
 export function useDebouncedSave(
   saveFn: () => Promise<void> | void,
@@ -16,7 +16,10 @@ export function useDebouncedSave(
   const savedTimerRef = useRef<NodeJS.Timeout | null>(null)
   const armedRef = useRef(!options?.skipInitial)
   const saveFnRef = useRef(saveFn)
-  saveFnRef.current = saveFn
+  // updated in the commit, before effects or timers can read it
+  useLayoutEffect(() => {
+    saveFnRef.current = saveFn
+  })
 
   const flush = useCallback(async (options?: { force?: boolean }) => {
     if (options?.force) pendingSaveRef.current = saveFnRef.current

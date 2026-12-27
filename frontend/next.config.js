@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // the docker image runs .next/standalone/server.js
+  output: 'standalone',
   images: {
     remotePatterns: [
       {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { BinEditor } from '@/components/BinEditor'
 import { BinConfigurator, calcMaxCutoutDepth } from '@/components/BinConfigurator'
@@ -8,6 +8,7 @@ import { BinPreview3D } from '@/components/BinPreview3D'
 import { ToolBrowser } from '@/components/ToolBrowser'
 import { getAvailableKeys, getBin, updateBin, generateBinStl, getBinStlUrl, getBinZipUrl, getBinThreemfUrl, getBinInsertUrl, getBinStepUrl, getImageUrl, listTools, updateTool } from '@/lib/api'
 import { buildBinConfig, createPartialBinsValues, getDefaultBinConfig, resetDefaultBinConfig, saveDefaultBinConfig } from '@/lib/binDefaults'
+import { binExportLabels } from '@/lib/binExports'
 import { downloadExport } from '@/lib/download'
 import type { BinConfig, BinData, PlacedTool, TextLabel } from '@/types'
 import { Download, Loader2, Package, ChevronDown, Check, TriangleAlert } from 'lucide-react'
@@ -61,6 +62,7 @@ export default function BinPage() {
   const [warning, setWarning] = useState<string | null>(null)
   const generateTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const lastGenerateRef = useRef<string>('')
+  const [generatedKey, setGeneratedKey] = useState('')
   const generatingRef = useRef(false)
   const abortRef = useRef<AbortController | null>(null)
   const doGenerateRef = useRef<() => void>(() => {})
@@ -128,26 +130,9 @@ export default function BinPage() {
       try {
         const [data, tools] = await Promise.all([getBin(binId), listTools()])
         setBinData(data)
-
-        const toolMap = new Map(tools.map(t => [t.id, t]))
-        const synced = data.placed_tools.map(pt => {
-          const lib = toolMap.get(pt.tool_id)
-          if (!lib) return pt
-          const rad = (pt.rotation || 0) * Math.PI / 180
-          const cos = Math.cos(rad)
-          const sin = Math.sin(rad)
-          const n = pt.points.length || 1
-          const cx = pt.points.reduce((s, p) => s + p.x, 0) / n
-          const cy = pt.points.reduce((s, p) => s + p.y, 0) / n
-          const newRings = (lib.interior_rings ?? []).map(ring =>
-            ring.map(p => ({
-              x: p.x * cos - p.y * sin + cx,
-              y: p.x * sin + p.y * cos + cy,
-            }))
-          )
-          return { ...pt, interior_rings: newRings }
-        })
-        setPlacedTools(synced)
+        setAutoSize(data.auto_size)
+        // the server has already synced placed tools with their library versions
+        setPlacedTools(data.placed_tools)
         setTextLabels(data.text_labels)
         setName(data.name || '')
         setConfig(buildBinConfig(data.bin_config));
@@ -169,12 +154,13 @@ export default function BinPage() {
       if (!binData) return
       await updateBin(binId, {
         name: name || undefined,
+        auto_size: autoSize,
         bin_config: config,
         placed_tools: placedTools,
         text_labels: textLabels,
       })
     },
-    [binData, binId, name, config, placedTools, textLabels],
+    [binData, binId, name, autoSize, config, placedTools, textLabels],
     150,
     { skipInitial: true }
   )
@@ -221,6 +207,7 @@ export default function BinPage() {
       setSplitCount(result.split_count || 1)
       setStlVersion(v => v + 1)
       setWarning(result.warning || null)
+      setGeneratedKey(key)
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return
       if (abortRef.current === controller) lastGenerateRef.current = ''
@@ -234,24 +221,33 @@ export default function BinPage() {
     }
   }, [binId, placedTools.length, generationKey, gridLimitError, flushSave])
 
-  useEffect(() => {
+  // updated in the commit, so the load's 100ms timer never calls a stale copy
+  useLayoutEffect(() => {
     doGenerateRef.current = doGenerate
   }, [doGenerate])
 
-  useEffect(() => {
+  const [prevGridLimitError, setPrevGridLimitError] = useState(gridLimitError)
+  if (gridLimitError !== prevGridLimitError) {
+    setPrevGridLimitError(gridLimitError)
+    if (gridLimitError) {
+      setGenerating(false)
+      setError(null)
+      setWarning(null)
+      setStlUrl(null)
+      setStlUrls([])
+      setThreemfUrl(null)
+      setZipUrl(null)
+      setInsertStlUrl(null)
+    }
+  }
+
+  // in the commit that clears the outputs, so a late response cannot bring them back
+  useLayoutEffect(() => {
     if (!gridLimitError) return
     abortRef.current?.abort()
     abortRef.current = null
     generatingRef.current = false
     lastGenerateRef.current = ''
-    setGenerating(false)
-    setError(null)
-    setWarning(null)
-    setStlUrl(null)
-    setStlUrls([])
-    setThreemfUrl(null)
-    setZipUrl(null)
-    setInsertStlUrl(null)
   }, [gridLimitError])
 
   useEffect(() => {
@@ -276,19 +272,18 @@ export default function BinPage() {
     setPlacedTools(updated)
   }, [])
 
-  // auto-size: fit grid to bounding box of all placed tools, recentre if grid changes
-  useEffect(() => {
-    if (isDragging || !requiredGridSize || requiredGridError) return
+  // auto-size: fit grid to bounding box of all placed tools and keep it centred
+  if (!isDragging && requiredGridSize && !requiredGridError) {
     const { x: needX, y: needY, minX, minY, maxX, maxY } = requiredGridSize
 
     const gridChanged = config.grid_x !== needX || config.grid_y !== needY
     if (gridChanged) {
-        setConfig((prev) => ({
-            ...prev,
+        setConfig({
+            ...config,
             grid_x: needX,
             grid_y: needY,
             partial_bins_values: createPartialBinsValues(needX, needY),
-        }));
+        });
     }
 
     // recentre tools if grid changed or tools are off-centre
@@ -299,7 +294,7 @@ export default function BinPage() {
     const dx = binW / 2 - toolCx
     const dy = binH / 2 - toolCy
     if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-      setPlacedTools(prev => prev.map(tool => ({
+      setPlacedTools(placedTools.map(tool => ({
         ...tool,
         points: tool.points.map(p => ({ x: p.x + dx, y: p.y + dy })),
         finger_holes: tool.finger_holes.map(fh => ({ ...fh, x: fh.x + dx, y: fh.y + dy })),
@@ -308,7 +303,7 @@ export default function BinPage() {
         ),
       })))
     }
-  }, [isDragging, requiredGridSize, requiredGridError, placedTools, config.grid_x, config.grid_y])
+  }
 
   const handleToggleSmoothed = useCallback(async (toolId: string, smoothed: boolean) => {
     try {
@@ -466,10 +461,10 @@ export default function BinPage() {
   const binW = config.grid_x * GRID_UNIT
   const binH = config.grid_y * GRID_UNIT
   const effectiveRimUnits = config.stacking_lip ? config.rim_units : 0
-  const exportReady = !gridLimitError && !saving && !generating
-  const hasMeshExports = exportReady
-    && generationKey === lastGenerateRef.current
+  const hasMeshExports = !gridLimitError && !saving && !generating
+    && generationKey === generatedKey
     && (stlUrl || zipUrl || threemfUrl || insertStlUrl)
+  const exportLabels = binExportLabels({ splitCount, hasInsert: insertStlUrl !== null })
   const hasStepExport = hasMeshExports && stepAvailable
 
   return (
@@ -561,7 +556,7 @@ export default function BinPage() {
                       className="w-full text-left px-3 py-1.5 text-[11px] text-text-secondary hover:bg-glass-hover hover:text-text-primary transition-colors cursor-pointer flex items-center gap-2"
                     >
                       <Package className="w-3 h-3" />
-                      {zipUrl ? 'Full STL' : 'STL'}
+                      {exportLabels.stl}
                     </button>
                   )}
                   {hasMeshExports && zipUrl && (
@@ -570,7 +565,7 @@ export default function BinPage() {
                       className="w-full text-left px-3 py-1.5 text-[11px] text-text-secondary hover:bg-glass-hover hover:text-text-primary transition-colors cursor-pointer flex items-center gap-2"
                     >
                       <Package className="w-3 h-3" />
-                      ZIP ({splitCount} parts)
+                      {exportLabels.zip}
                     </button>
                   )}
                   {hasMeshExports && threemfUrl && (

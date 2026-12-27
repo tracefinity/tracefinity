@@ -53,7 +53,7 @@ docker run -p 3000:3000 -v ./data:/app/storage --user "$(id -u):$(id -g)" ghcr.i
 
 With a remote provider the corrected paper crop is sent to that provider for masking. When a tool overhangs the sheet the crop grows past the paper edge and is sent again, so some of the surrounding photo can go to the provider in a second or third request. fal is called with `sync_mode`, so the result is not kept in request history; Replicate API predictions (including the input image) auto-purge after about an hour, which is the only retention control Replicate exposes (it has no API to delete them sooner).
 
-The Docker image supports **linux/amd64** and **linux/arm64**. Apple Silicon Macs run arm64 natively via Docker Desktop. ARM devices need at least 2GB RAM (for U2-Net paper detection), so a Raspberry Pi 4/5 with 4GB+ works.
+The Docker image supports **linux/amd64** and **linux/arm64**. Apple Silicon Macs run arm64 natively via Docker Desktop. Memory needs are the same on both; see [Tracing Modes](#tracing-modes).
 
 Open http://localhost:3000
 
@@ -74,6 +74,7 @@ By default, Tracefinity uses [IS-Net](https://github.com/xuebinqin/DIS) for loca
 | `TRACEFINITY_ONNX_PROVIDER` | `auto` | Local ONNX provider: `auto`, `cuda`, or `cpu` |
 | `GEMINI_IMAGE_MODEL` | `gemini-3.1-flash-image-preview` | Gemini model for mask generation (see below) |
 | `TOOL_LABEL_PROVIDER` | `none` | Optional automatic tool naming: `ollama` (local vision model) or `openrouter` (any OpenAI-compatible endpoint via `OPENROUTER_URL`). See [Tool naming](docs/tool-naming.md) |
+| `PHOTO_STATIONS` | `false` | Set `true` for camera capture and reusable photo stations. See [Camera capture and photo stations](docs/usage/photo-stations.md) |
 | `SHOW_APP_VERSION` | `true` | Show the running version in the settings popover. Set to `false` to hide it |
 | `AUTH_MODE` | `native` | Authentication mode: `native` (cookie login), `proxy` (trusted reverse proxy, deprecated), or `open` (no authentication, trusted networks only). See [Authentication](docs/auth.md) |
 | `AUTH_SECRET` | auto-generated | Encrypts 2FA secrets at rest. Auto-generated into the storage volume when unset |
@@ -143,11 +144,11 @@ helm install tracefinity oci://ghcr.io/tracefinity/charts/tracefinity \
   -f values.yaml
 ```
 
-> **Note:** The local tracing models load at startup and require at least 2GB of memory. Set resource limits accordingly — see [Tracing Modes](#tracing-modes) for per-model RAM requirements.
+> **Note:** Paper detection loads at startup, and each local tracer loads the first time it is used and then stays loaded. Allow at least 2GB, more for BiRefNet Lite or InSPyReNet: see [Tracing Modes](#tracing-modes) for per-model RAM requirements.
 
 ### From Source
 
-Prerequisites: Python 3.11+, Node.js 20+, [pnpm](https://pnpm.io/installation), and [stable Rust](https://rustup.rs/).
+Prerequisites: Python 3.11+, Node.js 24+, [pnpm](https://pnpm.io/installation), and [stable Rust](https://rustup.rs/).
 
 ```bash
 git clone https://github.com/tracefinity/tracefinity
@@ -175,12 +176,12 @@ When no API key is configured, Tracefinity runs a local salient object detection
 | Model | Speed (CPU) | Min RAM | Quality | Notes |
 |-|-|-|-|-|
 | [IS-Net](https://github.com/xuebinqin/DIS) (default) | ~0.8s | 2GB | Good | Fastest, lowest memory |
-| [BiRefNet Lite](https://github.com/ZhengPeng7/BiRefNet) | ~3.6s | 8GB | Best | Handles reflections and shiny surfaces well |
+| [BiRefNet Lite](https://github.com/ZhengPeng7/BiRefNet) | ~3.6s | 13GB | Best | Handles reflections and shiny surfaces well |
 | [InSPyReNet](https://github.com/plemeri/InSPyReNet) | ~2.8s | 6GB | Good | Apple Silicon (MPS) support |
 
-Paper corner detection runs [U2-Net Portable](https://github.com/xuebinqin/U-2-Net) alongside the tracer. RAM figures include both models. All models load at startup. All local models require ONNX Runtime, which needs **AVX** CPU instructions. On non-AVX CPUs (some older VMs, Atoms), U2-Net is skipped (paper detection falls back to OpenCV-only, less accurate) and local tracers are unavailable. Remote tracers (Gemini, Replicate, fal) work regardless.
+Paper corner detection runs [U2-Net Portable](https://github.com/xuebinqin/U-2-Net) alongside the tracer. RAM figures include both models. U2-Net loads at startup; a tracer loads the first time it is used and stays loaded, so each tracer used adds its memory. All local models require ONNX Runtime, which needs **AVX** CPU instructions. On non-AVX CPUs (some older VMs, Atoms), U2-Net is skipped (paper detection falls back to OpenCV-only, less accurate) and local tracers are unavailable. Remote tracers (Gemini, Replicate, fal) work regardless.
 
-**Minimum RAM: 2GB** (IS-Net). BiRefNet Lite needs **8GB**. See [Resource Requirements](docs/resource-requirements.md) for full details including Docker memory limits and platform support.
+**Minimum RAM: 2GB** (IS-Net). BiRefNet Lite needs **13GB**. With `TRACERS` unset and no API key or token, all three are offered, so on a smaller host set `TRACERS` to the models that fit, such as `TRACERS=isnet`. See [Resource Requirements](docs/resource-requirements.md) for full details including Docker memory limits and platform support.
 
 #### Optional: NVIDIA CUDA acceleration
 
@@ -234,7 +235,7 @@ No API key and prefer not to use the local model? Upload a mask manually:
 - **Selective saving** -- Choose which traced outlines to keep before saving to your library
 - **Tool library** -- Save traced tools and reuse them across multiple bins
 - **Bin projects** -- Plan a group of tools and bins together, track which tools still need bins, and create project-scoped bins
-- **Tool editor** -- Rotate tools, add/remove vertices, adjust outlines, snap to grid
+- **Tool editor** -- Rotate tools, add/remove vertices, adjust outlines, scale to a measured size, snap to grid
 - **Smooth or accurate** -- Toggle Chaikin subdivision for smooth curves, or keep the raw trace; SVG and STL exports both respect this
 - **Finger holes** -- Circular, square, or rectangular cutouts for easy tool removal
 - **Interior rings** -- Hollow tools (e.g. spanners) traced correctly with holes preserved
@@ -256,8 +257,10 @@ No API key and prefer not to use the local model? Upload a mask manually:
 
 Step-by-step usage guides covering each part of the workflow:
 
+- [Guides](docs/guides/README.md)
 - [Getting started](docs/usage/getting-started.md)
 - [Uploading photos](docs/usage/uploading-photos.md)
+- [Camera capture and photo stations](docs/usage/photo-stations.md)
 - [Tracing](docs/usage/tracing.md)
 - [Tool editor](docs/usage/tool-editor.md)
 - [Tool library](docs/usage/tool-library.md)

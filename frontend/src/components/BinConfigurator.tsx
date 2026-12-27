@@ -175,7 +175,7 @@ export function BinConfigurator({ config, onChange, autoSize, onAutoSizeChange }
       {onAutoSizeChange && (
         <Toggle
           label="Auto-size grid"
-          help="Automatically fit grid to placed tools. Turn off to set grid size manually."
+          help="Automatically fit grid to placed tools and keep them centred. Turn off to set grid size and tool positions manually."
           checked={!!autoSize}
           onChange={onAutoSizeChange}
         />

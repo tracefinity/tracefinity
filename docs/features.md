@@ -5,6 +5,9 @@ Reference for AI agents. Check here before suggesting new features or claiming s
 ## Tracing and Image Processing
 
 - Image upload (drag-drop or file picker, JPG/PNG/WebP/HEIC)
+- Camera capture in the browser with an optional capture area (`PHOTO_STATIONS`, off by default)
+- Photo stations: save a setup's corners, paper size and capture area, reuse them on matching photos, redetect corners, rename, edit and delete from the dashboard (`PHOTO_STATIONS`)
+- Save and New back to the camera, and Skip to Save from a station capture straight to Save (`PHOTO_STATIONS`)
 - Paper corner detection with draggable handles
 - Paper size presets (A4, Letter, A3, Tabloid)
 - Photo quality warnings before tracing (camera too close via EXIF focal length, paper cut off at the frame edge, extreme perspective)
@@ -28,6 +31,7 @@ Reference for AI agents. Check here before suggesting new features or claiming s
 - 90-degree rotation (clockwise/counter-clockwise)
 - Flip/mirror (horizontal and vertical)
 - Auto-rotate (minimise bounding box)
+- Uniform scaling (typed width, height or percentage; cutouts keep their size)
 - Interior rings / fill-in mode for donut shapes
 - Undo/redo (Ctrl+Z / Ctrl+Shift+Z)
 - Source image overlay with opacity control
@@ -72,14 +76,14 @@ Reference for AI agents. Check here before suggesting new features or claiming s
 - Text labels with emboss/recess options
 - Label editing (text, font size, emboss depth)
 - Per-tool cutout depth override
-- Auto-centre tools in expanded grids
+- Auto-centre placed tools as a group while auto-size is on
 - Centre view (fit all to viewport)
 
 ## Export
 
 - STL download (single or multi-part)
 - 3MF export (for slicers supporting it)
-- ZIP export (split parts as separate STLs)
+- ZIP export for split bins and contrast inserts (the parts as separate STLs, or the whole bin, plus the insert STL)
 - Insert STL (separate contrast insert model)
 - SVG export (from tool editor)
 - Split preview when bin exceeds bed size

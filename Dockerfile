@@ -4,7 +4,7 @@
 # Run as host user: docker run -p 3000:3000 -v ./data:/app/storage --user "$(id -u):$(id -g)" tracefinity
 # NAS (Unraid/TrueNAS): docker run -p 3000:3000 -e PUID=99 -e PGID=100 -v ./data:/app/storage tracefinity
 
-FROM node:20-slim AS frontend-build
+FROM node:24-slim AS frontend-build
 
 RUN corepack enable pnpm
 
@@ -24,20 +24,24 @@ RUN python3 build.py
 
 FROM python:3.12-slim
 
+# a new value reruns this layer, picking up current debian security updates.
+# release and image scan builds pass one per run; other builds keep the cached layer
+ARG OS_PACKAGES_REFRESH=cached
 RUN apt-get update && \
-    apt-get install -y \
+    apt-get upgrade -y && \
+    apt-get install -y --no-install-recommends \
     libgl1 \
     libsm6 \
     libxext6 \
     libxrender1 \
-    libheif-dev \
-    nodejs \
     nginx \
     supervisor \
-    git \
     gosu \
-    && (apt-get install -y libglib2.0-0t64 2>/dev/null || apt-get install -y libglib2.0-0) \
+    && (apt-get install -y --no-install-recommends libglib2.0-0t64 2>/dev/null || apt-get install -y --no-install-recommends libglib2.0-0) \
     && rm -rf /var/lib/apt/lists/*
+
+# serve the frontend with the node that built it; debian's nodejs is end of life
+COPY --from=frontend-build /usr/local/bin/node /usr/local/bin/node
 
 WORKDIR /app
 
@@ -50,11 +54,10 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 COPY backend/ ./backend/
 COPY --from=geometry-build /geometry/target/release/tracefinity-geometry /app/backend/geometry/target/release/tracefinity-geometry
 
-# frontend (built)
-COPY --from=frontend-build /frontend/.next ./.next
+# frontend: standalone build, which leaves out .next/static and public
+COPY --from=frontend-build /frontend/.next/standalone ./
+COPY --from=frontend-build /frontend/.next/static ./.next/static
 COPY --from=frontend-build /frontend/public ./public
-COPY --from=frontend-build /frontend/package.json ./
-COPY --from=frontend-build /frontend/node_modules ./node_modules
 
 # storage directory
 RUN mkdir -p /app/storage/uploads /app/storage/processed /app/storage/outputs
@@ -63,8 +66,8 @@ RUN mkdir -p /app/storage/uploads /app/storage/processed /app/storage/outputs
 RUN groupadd -r -g 1000 tracefinity && \
     useradd -r -u 1000 -g tracefinity -d /app -s /sbin/nologin tracefinity
 
-# model cache inside /app so it's writable by any user
-RUN mkdir -p /app/.u2net
+# model caches inside /app so they're writable by any user
+RUN mkdir -p /app/.u2net /app/.transparent-background
 
 # nginx: move pid and logs to /tmp so non-root can write them
 RUN rm -f /etc/nginx/sites-enabled/default
@@ -103,9 +106,10 @@ NGINX_EOF
 RUN sed -i 's|pid /run/nginx.pid;|pid /tmp/nginx/nginx.pid;|' /etc/nginx/nginx.conf && \
     sed -i 's|^error_log .*;|error_log stderr;|' /etc/nginx/nginx.conf && \
     grep -q '^error_log stderr;' /etc/nginx/nginx.conf && \
-    sed -i '/^user /d' /etc/nginx/nginx.conf
+    sed -i 's|^user .*;|user tracefinity;|' /etc/nginx/nginx.conf && \
+    grep -q '^user tracefinity;$' /etc/nginx/nginx.conf
 
-# supervisor config
+# supervisor config. server.js binds $HOSTNAME, which docker sets to the container id
 COPY <<SUPERVISOR_EOF /etc/supervisor/conf.d/tracefinity.conf
 [supervisord]
 nodaemon=true
@@ -134,9 +138,9 @@ stderr_logfile=/dev/stderr
 stderr_logfile_maxbytes=0
 
 [program:frontend]
-command=node_modules/.bin/next start
+command=node server.js
 directory=/app
-environment=PORT="3001",BACKEND_URL="http://127.0.0.1:8000"
+environment=PORT="3001",HOSTNAME="127.0.0.1"
 autostart=true
 autorestart=true
 stdout_logfile=/dev/stdout
@@ -146,7 +150,7 @@ stderr_logfile_maxbytes=0
 SUPERVISOR_EOF
 
 # make all runtime-writable directories accessible to any UID
-RUN chmod -R 777 /app/storage /app/.u2net /app/.next && \
+RUN chmod -R 777 /app/storage /app/.u2net /app/.transparent-background /app/.next && \
     chmod -R 777 /var/lib/nginx /var/log/nginx && \
     mkdir -p /tmp/nginx /tmp/supervisor && chmod 777 /tmp/nginx /tmp/supervisor
 
@@ -155,7 +159,7 @@ COPY docker-entrypoint.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 # entrypoint tests (run with: docker run --rm --entrypoint sh <image> /app/tests/test_entrypoint.sh)
-COPY tests/test_entrypoint.sh /app/tests/
+COPY tests/test_entrypoint.sh tests/test_nginx_uploads.py /app/tests/
 RUN chmod +x /app/tests/test_entrypoint.sh
 
 EXPOSE 3000
@@ -167,6 +171,8 @@ ENV APP_VERSION=${APP_VERSION}
 ENV GEMINI_IMAGE_MODEL="gemini-3-pro-image-preview"
 ENV STORAGE_PATH=/app/storage
 ENV U2NET_HOME=/app/.u2net
+# inspyrenet keeps its weights in $TRANSPARENT_BACKGROUND_FILE_PATH/.transparent-background
+ENV TRANSPARENT_BACKGROUND_FILE_PATH=/app
 ENV NUMBA_CACHE_DIR=/tmp/numba_cache
 ENV HOME=/app
 

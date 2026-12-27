@@ -36,6 +36,7 @@ test('a new comment on a closed canonical scope request flags it for re-triage',
   const calls = await runHandler('issue_comment', {
     action: 'created',
     issue: canonicalIssue(),
+    comment: { author_association: 'NONE' },
     sender: { login: 'community-member', type: 'User' },
   });
 
@@ -47,6 +48,43 @@ test('a new comment on a closed canonical scope request flags it for re-triage',
       labels: ['status:needs-retriage'],
     },
   ]);
+});
+
+test('non-maintainer comments flag a closed canonical scope request', async (t) => {
+  for (const association of ['CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'FIRST_TIMER']) {
+    await t.test(association, async () => {
+      const calls = await runHandler('issue_comment', {
+        action: 'created',
+        issue: canonicalIssue(),
+        comment: { author_association: association },
+        sender: { login: 'contributor', type: 'User' },
+      });
+
+      assert.deepEqual(calls, [
+        {
+          owner: 'tracefinity',
+          repo: 'tracefinity',
+          issue_number: 72,
+          labels: ['status:needs-retriage'],
+        },
+      ]);
+    });
+  }
+});
+
+test('maintainer comments on a closed canonical scope request are ignored', async (t) => {
+  for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
+    await t.test(association, async () => {
+      const calls = await runHandler('issue_comment', {
+        action: 'created',
+        issue: canonicalIssue(),
+        comment: { author_association: association },
+        sender: { login: 'maintainer', type: 'User' },
+      });
+
+      assert.deepEqual(calls, []);
+    });
+  }
 });
 
 test('reopening a canonical scope request flags it for re-triage', async () => {
@@ -66,10 +104,32 @@ test('reopening a canonical scope request flags it for re-triage', async () => {
   ]);
 });
 
+test('a maintainer reopening their own canonical request still flags it', async () => {
+  const calls = await runHandler('issues', {
+    action: 'reopened',
+    issue: canonicalIssue({
+      state: 'open',
+      user: { login: 'maintainer', type: 'User' },
+      author_association: 'MEMBER',
+    }),
+    sender: { login: 'maintainer', type: 'User' },
+  });
+
+  assert.deepEqual(calls, [
+    {
+      owner: 'tracefinity',
+      repo: 'tracefinity',
+      issue_number: 72,
+      labels: ['status:needs-retriage'],
+    },
+  ]);
+});
+
 test('bot-authored events are ignored', async () => {
   const calls = await runHandler('issue_comment', {
     action: 'created',
     issue: canonicalIssue(),
+    comment: { author_association: 'NONE' },
     sender: { login: 'github-actions[bot]', type: 'Bot' },
   });
 
@@ -80,6 +140,7 @@ test('pull request comments are ignored', async () => {
   const calls = await runHandler('issue_comment', {
     action: 'created',
     issue: canonicalIssue({ pull_request: { url: 'https://api.github.test/pulls/72' } }),
+    comment: { author_association: 'NONE' },
     sender: { login: 'community-member', type: 'User' },
   });
 
@@ -98,6 +159,7 @@ test('comments that are not on unlocked, closed canonical requests are ignored',
       const calls = await runHandler('issue_comment', {
         action: 'created',
         issue,
+        comment: { author_association: 'NONE' },
         sender: { login: 'community-member', type: 'User' },
       });
 
