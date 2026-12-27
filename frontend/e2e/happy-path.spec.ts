@@ -353,6 +353,23 @@ test.describe.serial('happy path', () => {
     await expect(page.locator('svg text').filter({ hasText: 'E2E label' })).toBeVisible({ timeout: 5_000 })
   })
 
+  test('keep every toolbar control inside the canvas', async () => {
+    // a selected label adds the most controls to the floating toolbar
+    const label = await page.locator('svg text').filter({ hasText: 'E2E label' }).boundingBox()
+    await page.mouse.click(label!.x + label!.width / 2, label!.y + label!.height / 2)
+
+    const editor = page.getByTestId('bin-editor')
+    const toolbar = editor.locator('.glass-toolbar').filter({ has: page.getByRole('button', { name: 'Recenter' }) })
+    await expect(toolbar.getByRole('button', { name: 'Recess' })).toBeVisible()
+
+    const bounds = (await editor.boundingBox())!
+    for (const control of await toolbar.locator('button, input').all()) {
+      const box = (await control.boundingBox())!
+      expect(box.x).toBeGreaterThanOrEqual(bounds.x)
+      expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width)
+    }
+  })
+
   test('wait for STL generation', async () => {
     // wait for export button to appear (STL generation finishes)
     const exportBtn = page.getByRole('button', { name: /^Export/ })

@@ -512,7 +512,7 @@ export function BinEditor({
   return (
     <div className="h-full w-full relative">
       {/* floating toolbar */}
-      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 glass-toolbar px-1.5 py-1 flex items-center gap-0.5">
+      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 glass-toolbar px-1.5 py-1 flex flex-wrap justify-center items-center gap-0.5 w-max max-w-[calc(100%-1.5rem)]">
         <BinEditorToolbar
           activeTool={activeTool}
           setActiveTool={setActiveTool}
