@@ -8,7 +8,7 @@
 - Manual mask upload as alternative
 - Session persistence (JSON files)
 - Tool library, bin, and bin project persistence (JSON files)
-- STL/3MF generation with manifold3d
+- STL, 3MF, and STEP generation from the Rust CAD worker
 
 ## Frontend (Next.js 16/React/TypeScript)
 - Dashboard with project, tool library, and bin management
@@ -36,7 +36,7 @@ tracefinity/
 │   │       ├── tool_namer.py             # optional ToolNamer interface for traced polygons
 │   │       ├── image_processor.py         # paper detection + perspective
 │   │       ├── polygon_scaler.py          # px-to-mm, clearance, smoothing
-│   │       ├── stl_generator_manifold.py  # gridfinity STL + bin splitting
+│   │       ├── geometry_generator.py     # CAD worker and 3MF packaging
 │   │       ├── bin_service.py             # placed-tool sync logic
 │   │       ├── image_service.py           # tool thumbnail generation
 │   │       ├── session_store.py

@@ -24,7 +24,7 @@ The 3D preview shows the lettering as it will print.
 
 ## 3. Keep labels where they will print
 
-- A label in a pocket sits at the bin's **Cutout Depth**. If that tool has its own **Depth**, the label misses the floor, so clear the tool's Depth or move the label to the top surface.
+- The label centre selects the floor, including overlapping pockets and flat finger reliefs. Keep the whole label on the same flat surface. Move labels off curved finger reliefs before generating.
 - With **Contrast Insert** on, the insert covers pocket floors. Put labels on the top surface.
 - Keep labels well inside the dashed line near the bin edge, clear of the walls.
 - Labels in cells switched off with **Partial Bins** are left out.

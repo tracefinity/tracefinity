@@ -1,0 +1,73 @@
+--- a/src/step.rs
++++ b/src/step.rs
+@@ -673,4 +673,5 @@
+     }).collect::<Result<_,_>>()?;
+     let context2 = o.add("( GEOMETRIC_REPRESENTATION_CONTEXT(2) PARAMETRIC_REPRESENTATION_CONTEXT() REPRESENTATION_CONTEXT('2D SPACE','') )".into());
++    let edge_uses = b.uses();
+     let edges: Vec<Option<usize>> = b.edges.iter().enumerate().map(|(ei,e)| -> Result<Option<usize>,String> {
+         let EdgeCurve::Curve(c) = &e.curve else { return Ok(None) };
+@@ -710,7 +711,9 @@
+         };
+         // the edge's curve in each face that uses it: a seam's two in one face, or one in each
+-        let uses: Vec<(usize,&super::topo::Coedge)> = b.faces.iter().enumerate()
+-            .flat_map(|(fi,f)| f.loops.iter().flatten().filter(|c| c.edge as usize == ei).map(move |c| (fi,c))).collect();
+-        let pcurves: Vec<String> = uses.iter().map(|&(fi,u)| format!("#{}",pcurve(o,b,fi,u,surfaces[fi],context2,tol,nets[fi].as_ref()))).collect();
++        let uses = &edge_uses[ei];
++        let pcurves: Vec<String> = uses.iter().map(|&(fi,li,ci)| {
++            let coedge = &b.faces[fi].loops[li][ci];
++            format!("#{}",pcurve(o,b,fi,coedge,surfaces[fi],context2,tol,nets[fi].as_ref()))
++        }).collect();
+         let seam = uses.len() == 2 && uses[0].0 == uses[1].0;
+         let geometry = o.add(format!("{}('',#{curve},({}),.PCURVE_S1.)",if seam { "SEAM_CURVE" } else { "SURFACE_CURVE" },pcurves.join(",")));
+--- a/src/ssi.rs
++++ b/src/ssi.rs
+@@ -600,4 +600,16 @@
+             // whose height over the plane runs with `v` alone, a section carried up a helix
+             // (#826), is cut along one iso line (`level_iso`)
++            // A plane between two parallel rows cuts a bilinear patch in
++            // a straight line. Leave contacts and tilted rows to the solver.
++            if net.du == 1 && net.dv == 1 && net.poles.len()==2 && net.poles[0].len()==2 && net.weights.is_none() {
++                let [[a,b],[c,d]] = [[net.poles[0][0],net.poles[0][1]],[net.poles[1][0],net.poles[1][1]]];
++                let [ha,hb,hc,hd] = [a,b,c,d].map(|p| dot(pl.z,sub(p,pl.o)));
++                if ha == hc && hb == hd && (hb-ha).abs()>tol && ha*hb < 0. {
++                    let t = ha/(ha-hb);
++                    let p = add(a,scale(sub(b,a),t));
++                    let q = add(c,scale(sub(d,c),t));
++                    if let Some(d)=crate::util::space::normalised(sub(q,p)) { return Ssi::Curves(vec![Curve::Line{p,d}]); }
++                }
++            }
+             if let Some(cut) = level_iso(&net,&pl,tol) { return cut }
+             if net.dv != 1 || net.poles[0].len() != 2 || net.weights.is_some() { return Ssi::Traced }
+--- a/src/nurbs.rs
++++ b/src/nurbs.rs
+@@ -606,3 +606,18 @@
+ impl Net {
++    // Exact derivatives for unit-domain, unweighted bilinear patches.
++    #[inline]
++    fn bilinear(&self,u:f64,v:f64)->Option<[V;6]> {
++        if self.du!=1 || self.dv!=1 || self.weights.is_some() || self.uknots != [0.,0.,1.,1.] || self.vknots != [0.,0.,1.,1.] { return None; }
++        let (u,v)=(u.clamp(0.,1.),v.clamp(0.,1.));
++        let [a,b,c,d]=[self.poles[0][0],self.poles[1][0],self.poles[0][1],self.poles[1][1]];
++        let mut out=[[0.;3];6];
++        for i in 0..3 {
++            out[0][i]=(1.-u)*(1.-v)*a[i]+(1.-u)*v*c[i]+u*(1.-v)*b[i]+u*v*d[i];
++            out[1][i]=-(1.-v)*a[i]-v*c[i]+(1.-v)*b[i]+v*d[i];
++            out[2][i]=-(1.-u)*a[i]+(1.-u)*c[i]-u*b[i]+u*d[i];
++            out[4][i]=a[i]-c[i]-b[i]+d[i];
++        }
++        Some(out)
++    }
+     /// Refused unless its degrees are from 1 to `MAX_DEGREE`, its net is a grid with more poles each
+     /// way than its degree, its knots are non-decreasing and one more than both, and a rational
+@@ -628,4 +643,5 @@
+     /// `S`, `S_u`, `S_v` at `(u, v)`, clamped into the domain.
+     pub fn d1(&self,u: f64,v: f64) -> (V,V,V) {
++        if let Some(a)=self.bilinear(u,v) {return (a[0],a[1],a[2]);}
+         let [[u0,u1],[v0,v1]] = self.domain();
+         let (nu,nv) = (self.poles.len(),self.poles[0].len());
+@@ -672,4 +688,5 @@
+     /// `S`, `S_u`, `S_v`, `S_uu`, `S_uv`, `S_vv` at `(u, v)`, clamped into the domain.
+     pub fn d2(&self,u: f64,v: f64) -> [V;6] {
++        if let Some(a)=self.bilinear(u,v) {return a;}
+         let [[u0,u1],[v0,v1]] = self.domain();
+         let (nu,nv) = (self.poles.len(),self.poles[0].len());

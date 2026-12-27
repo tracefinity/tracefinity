@@ -4,7 +4,7 @@ Hard-won lessons. Read before making changes to coordinate mapping, 3D preview, 
 
 ## Y-axis inversion
 
-SVG/layout/bin-space is Y-down (0 = top edge). Manifold3d is Y-up. Always negate Y when mapping: `-(y + offset_y)`.
+SVG/layout/bin-space is Y-down (0 = top edge). The native CAD model is Y-up. Always negate Y when mapping: `-(y + offset_y)`.
 
 - Flipping Y reverses polygon winding -- remove any `reversed()` calls if adding a Y-flip
 - Text labels use a flipped Plane (z_dir down) so they negate Y separately
@@ -64,13 +64,12 @@ Single container runs both frontend and backend via supervisor. Key details:
 - Trivy comes from its GitHub release through `.github/scripts/install-trivy.sh`, checked against the sha256 pinned there, not from `aquasecurity/trivy-action` or `setup-trivy`, whose tags were compromised in March 2026 ([GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)). To bump it, pick a release that has been out for a while, check its tarball with `gh attestation verify <tarball> --repo aquasecurity/trivy`, and change the version and checksum together
 - `.github/scripts/boot-check.sh <image>` starts the image and waits up to 5 minutes for `/api/auth/status` and `/login` to answer 2xx through nginx, with a page from `/login`. It then checks, as an arbitrary UID, that the model directories are writable, letting transparent-background create its own, without downloading a model. The image scan build runs it on pull requests that change an image input, and a release runs it before pushing, so an image whose backend or frontend never answers, or whose model directories an arbitrary user cannot write, fails there
 
-## Manifold3d boolean performance
+## CAD generation performance
 
-The generator batches polygon cutters before subtracting them from the bin. Keep
-that batching: performing a separate mesh boolean for every cutout is much
-slower. Manifold3d replaced the original build123d/OCCT generator because its
-mesh booleans were measured at 10-100x faster for this workload. See
-[stl-generation.md](stl-generation.md) for the current pipeline.
+Independent interior pockets are built in small local solids and attached to
+the bin with shared boundary edges. Cutters that overlap a wall or rim use
+the full native solid. Measure complex bins as well as blanks when changing
+these operations. See [stl-generation.md](stl-generation.md).
 
 ## Frontend patterns
 

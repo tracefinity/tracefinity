@@ -24,6 +24,8 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/api', () => ({
   generateBinStl: mocks.generateBinStl,
+  getBinPartUrl: vi.fn(),
+  getBinStepUrl: (id: string, insert = false) => `/api/files/bins/${id}/${insert ? "insert" : "bin"}.step`,
   getBin: mocks.getBin,
   getBinInsertUrl: (id: string) => `/api/files/bins/${id}/insert.stl`,
   getBinStlUrl: (id: string) => `/api/files/bins/${id}/bin.stl`,
@@ -152,6 +154,8 @@ describe('bin page load', () => {
       split_count: 1,
       zip_url: '/bins/bin-1/bin_parts.zip',
       insert_stl_url: '/bins/bin-1/bin_insert.stl',
+      step_available: true,
+      insert_step_available: true,
     })
     // setImmediate stays real: react's act() resolves on it
     vi.useFakeTimers({
@@ -166,6 +170,6 @@ describe('bin page load', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Export' }))
     const menu = screen.getByRole('button', { name: 'Insert STL' }).parentElement!
     expect(within(menu).getAllByRole('button').map(item => item.textContent))
-      .toEqual(['STL', 'ZIP (bin + insert)', 'Insert STL'])
+      .toEqual(['STL', 'ZIP (bin + insert)', 'STEP', 'Insert STL', 'Insert STEP'])
   })
 })

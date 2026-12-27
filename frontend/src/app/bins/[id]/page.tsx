@@ -1,15 +1,15 @@
 'use client'
 
-import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { BinEditor } from '@/components/BinEditor'
 import { BinConfigurator, calcMaxCutoutDepth } from '@/components/BinConfigurator'
 import { BinPreview3D } from '@/components/BinPreview3D'
 import { ToolBrowser } from '@/components/ToolBrowser'
-import { getBin, updateBin, generateBinStl, getBinStlUrl, getBinZipUrl, getBinThreemfUrl, getBinInsertUrl, getImageUrl, listTools, updateTool } from '@/lib/api'
+import { getBin, updateBin, getBinStlUrl, getBinZipUrl, getBinThreemfUrl, getBinInsertUrl, getBinStepUrl, listTools, updateTool } from '@/lib/api'
 import { buildBinConfig, createPartialBinsValues, getDefaultBinConfig, resetDefaultBinConfig, saveDefaultBinConfig } from '@/lib/binDefaults'
 import { binExportLabels } from '@/lib/binExports'
-import { downloadExport } from '@/lib/download'
+import { useBinGeneration } from '@/hooks/useBinGeneration'
 import type { BinConfig, BinData, PlacedTool, TextLabel } from '@/types'
 import { Download, Loader2, Package, ChevronDown, Check, TriangleAlert } from 'lucide-react'
 import { Breadcrumb } from '@/components/Breadcrumb'
@@ -48,23 +48,8 @@ export default function BinPage() {
   const [textLabels, setTextLabels] = useState<TextLabel[]>([])
   const [config, setConfig] = useState<BinConfig>(() => getDefaultBinConfig())
   const [name, setName] = useState('')
-  const [stlUrl, setStlUrl] = useState<string | null>(null)
-  const [stlUrls, setStlUrls] = useState<string[]>([])
-  const [threemfUrl, setThreemfUrl] = useState<string | null>(null)
-  const [zipUrl, setZipUrl] = useState<string | null>(null)
-  const [insertStlUrl, setInsertStlUrl] = useState<string | null>(null)
-  const [splitCount, setSplitCount] = useState(1)
-  const [stlVersion, setStlVersion] = useState(0)
   const [loading, setLoading] = useState(true)
-  const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [warning, setWarning] = useState<string | null>(null)
-  const generateTimeoutRef = useRef<NodeJS.Timeout | null>(null)
-  const lastGenerateRef = useRef<string>('')
-  const [generatedKey, setGeneratedKey] = useState('')
-  const generatingRef = useRef(false)
-  const abortRef = useRef<AbortController | null>(null)
-  const doGenerateRef = useRef<() => void>(() => {})
   const [smoothedToolIds, setSmoothedToolIds] = useState<Set<string>>(new Set())
   const [smoothLevels, setSmoothLevels] = useState<Map<string, number>>(new Map())
   const smoothLevelTimerRef = useRef<NodeJS.Timeout | null>(null)
@@ -72,6 +57,7 @@ export default function BinPage() {
   const [autoSize, setAutoSize] = useState(true)
   const [isDragging, setIsDragging] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
+  const [exportingStep, setExportingStep] = useState(false)
   const [defaultsStatus, setDefaultsStatus] = useState<string | null>(null)
   const defaultsStatusTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const exportRef = useRef<HTMLDivElement>(null)
@@ -119,9 +105,11 @@ export default function BinPage() {
   }, [exportOpen])
 
   useEffect(() => {
+    let cancelled = false
     async function load() {
       try {
         const [data, tools] = await Promise.all([getBin(binId), listTools()])
+        if (cancelled) return
         setBinData(data)
         setAutoSize(data.auto_size)
         // the server has already synced placed tools with their library versions
@@ -132,13 +120,13 @@ export default function BinPage() {
         setSmoothedToolIds(new Set(tools.filter(t => t.smoothed).map(t => t.id)))
         setSmoothLevels(new Map(tools.map(t => [t.id, t.smooth_level])))
       } catch {
-        setError('Bin not found')
+        if (!cancelled) setError('Bin not found')
       } finally {
-        setLoading(false)
-        setTimeout(() => doGenerateRef.current(), 100)
+        if (!cancelled) setLoading(false)
       }
     }
     load()
+    return () => { cancelled = true }
   }, [binId])
 
   const { saving, saved, error: saveError, flush: flushSave } = useDebouncedSave(
@@ -161,103 +149,14 @@ export default function BinPage() {
     placedTools, config, textLabels, smoothed: [...smoothedToolIds], levels: [...smoothLevels],
   }), [placedTools, config, textLabels, smoothedToolIds, smoothLevels])
 
-  const doGenerate = useCallback(async () => {
-    if (placedTools.length === 0 || gridLimitError) return
+  const {
+    generating, generatedKey, warning, splitCount, stepAvailable, insertStepAvailable,
+    stlUrl, zipUrl, threemfUrl, insertStlUrl, splitUrlsWithVersion, revisionUrl, handleExport,
+  } = useBinGeneration(binId, generationKey, !!binData && placedTools.length > 0 && !gridLimitError, flushSave, setError)
 
-    const key = generationKey
-    if (key === lastGenerateRef.current) return
-
-    if (abortRef.current) {
-      abortRef.current.abort()
-    }
-
-    lastGenerateRef.current = key
-    generatingRef.current = true
-    setGenerating(true)
-    setError(null)
-    setWarning(null)
-    setStlUrl(null)
-    setStlUrls([])
-    setThreemfUrl(null)
-    setZipUrl(null)
-    setInsertStlUrl(null)
-
-    const controller = new AbortController()
-    abortRef.current = controller
-
-    try {
-      await flushSave({ force: true })
-      if (controller.signal.aborted) return
-      const result = await generateBinStl(binId, controller.signal)
-      if (controller.signal.aborted) return
-      setStlUrl(getImageUrl(result.stl_url))
-      setStlUrls((result.stl_urls || []).map(u => getImageUrl(u)))
-      setThreemfUrl(result.threemf_url ? getImageUrl(result.threemf_url) : null)
-      setZipUrl(result.zip_url ? getImageUrl(result.zip_url) : null)
-      setInsertStlUrl(result.insert_stl_url ? getImageUrl(result.insert_stl_url) : null)
-      setSplitCount(result.split_count || 1)
-      setStlVersion(v => v + 1)
-      setWarning(result.warning || null)
-      setGeneratedKey(key)
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return
-      if (abortRef.current === controller) lastGenerateRef.current = ''
-      setError(err instanceof Error ? err.message : 'generation failed')
-    } finally {
-      if (abortRef.current === controller) {
-        generatingRef.current = false
-        setGenerating(false)
-        abortRef.current = null
-      }
-    }
-  }, [binId, placedTools.length, generationKey, gridLimitError, flushSave])
-
-  // updated in the commit, so the load's 100ms timer never calls a stale copy
-  useLayoutEffect(() => {
-    doGenerateRef.current = doGenerate
-  }, [doGenerate])
-
-  const [prevGridLimitError, setPrevGridLimitError] = useState(gridLimitError)
-  if (gridLimitError !== prevGridLimitError) {
-    setPrevGridLimitError(gridLimitError)
-    if (gridLimitError) {
-      setGenerating(false)
-      setError(null)
-      setWarning(null)
-      setStlUrl(null)
-      setStlUrls([])
-      setThreemfUrl(null)
-      setZipUrl(null)
-      setInsertStlUrl(null)
-    }
-  }
-
-  // in the commit that clears the outputs, so a late response cannot bring them back
-  useLayoutEffect(() => {
-    if (!gridLimitError) return
-    abortRef.current?.abort()
-    abortRef.current = null
-    generatingRef.current = false
-    lastGenerateRef.current = ''
-  }, [gridLimitError])
-
-  useEffect(() => {
-    return () => {
-      abortRef.current?.abort()
-      if (defaultsStatusTimeoutRef.current) clearTimeout(defaultsStatusTimeoutRef.current)
-    }
+  useEffect(() => () => {
+    if (defaultsStatusTimeoutRef.current) clearTimeout(defaultsStatusTimeoutRef.current)
   }, [])
-
-  useEffect(() => {
-    if (!binData) return
-    if (generateTimeoutRef.current) clearTimeout(generateTimeoutRef.current)
-    generateTimeoutRef.current = setTimeout(() => {
-      doGenerate()
-    }, 1000)
-    return () => {
-      if (generateTimeoutRef.current) clearTimeout(generateTimeoutRef.current)
-    }
-  }, [binData, placedTools, config, textLabels, smoothedToolIds, smoothLevels, doGenerate])
 
   const handlePlacedToolsChange = useCallback((updated: PlacedTool[]) => {
     setPlacedTools(updated)
@@ -360,33 +259,33 @@ export default function BinPage() {
   }, [config.grid_x, config.grid_y, fitMargin, config.half_grid_base])
 
   // the retention sweep purges exports, so a stale tab's file may be gone;
-  // downloadExport regenerates from saved state and retries before failing
-  const handleExport = useCallback(async (url: string) => {
-    try {
-      await downloadExport(url, async () => {
-        // clear the dedupe key or an unchanged layout skips regeneration
-        lastGenerateRef.current = ''
-        await doGenerate()
-      })
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'export download failed')
-    }
-  }, [doGenerate])
-
   function handleDownload() {
-    handleExport(getBinStlUrl(binId))
+    handleExport(revisionUrl(getBinStlUrl(binId)))
   }
 
   function handleDownloadZip() {
-    handleExport(getBinZipUrl(binId))
+    handleExport(revisionUrl(getBinZipUrl(binId)))
   }
 
   function handleDownloadThreemf() {
-    handleExport(getBinThreemfUrl(binId))
+    handleExport(revisionUrl(getBinThreemfUrl(binId)))
   }
 
   function handleDownloadInsert() {
-    handleExport(getBinInsertUrl(binId))
+    handleExport(revisionUrl(getBinInsertUrl(binId)))
+  }
+
+  async function handleDownloadStep(insert = false) {
+    setExportOpen(false)
+    setExportingStep(true)
+    setError(null)
+    try {
+      await handleExport(revisionUrl(getBinStepUrl(binId, insert)))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'STEP export failed')
+    } finally {
+      setExportingStep(false)
+    }
   }
 
   function showDefaultsStatus(message: string) {
@@ -425,16 +324,14 @@ export default function BinPage() {
     )
   }
 
-  const stlUrlWithVersion = stlUrl && !gridLimitError ? `${stlUrl}?v=${stlVersion}` : null
-  const splitUrlsWithVersion = stlUrls.length > 0 && !gridLimitError ? stlUrls.map(u => `${u}?v=${stlVersion}`) : null
-  const insertUrlWithVersion = insertStlUrl && !gridLimitError ? `${insertStlUrl}?v=${stlVersion}` : null
   const binW = config.grid_x * GRID_UNIT
   const binH = config.grid_y * GRID_UNIT
   const effectiveRimUnits = config.stacking_lip ? config.rim_units : 0
-  const hasExports = !gridLimitError && !saving && !generating
+  const hasMeshExports = !gridLimitError && !saving && !generating
     && generationKey === generatedKey
     && (stlUrl || zipUrl || threemfUrl || insertStlUrl)
   const exportLabels = binExportLabels({ splitCount, hasInsert: insertStlUrl !== null })
+  const hasStepExport = hasMeshExports && stepAvailable
 
   return (
     <div className="h-[calc(100vh-44px)] flex">
@@ -506,19 +403,20 @@ export default function BinPage() {
           {splitCount > 1 && (
             <InfoBanner>Split into {splitCount} pieces</InfoBanner>
           )}
-          {hasExports && (
+          {(hasMeshExports || hasStepExport) && (
             <div className="relative" ref={exportRef}>
               <button
                 onClick={() => setExportOpen(p => !p)}
+                disabled={exportingStep}
                 className="btn-primary w-full py-2 text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                Export
+                {exportingStep ? 'Exporting STEP…' : 'Export'}
                 <ChevronDown className="w-3 h-3" />
               </button>
               {exportOpen && (
                 <div className="absolute bottom-full left-0 right-0 mb-1.5 bg-surface border border-border rounded-lg py-1 z-30 shadow-xl">
-                  {stlUrl && (
+                  {hasMeshExports && stlUrl && (
                     <button
                       onClick={() => { handleDownload(); setExportOpen(false) }}
                       className="w-full text-left px-3 py-1.5 text-[11px] text-text-secondary hover:bg-glass-hover hover:text-text-primary transition-colors cursor-pointer flex items-center gap-2"
@@ -527,7 +425,7 @@ export default function BinPage() {
                       {exportLabels.stl}
                     </button>
                   )}
-                  {zipUrl && (
+                  {hasMeshExports && zipUrl && (
                     <button
                       onClick={() => { handleDownloadZip(); setExportOpen(false) }}
                       className="w-full text-left px-3 py-1.5 text-[11px] text-text-secondary hover:bg-glass-hover hover:text-text-primary transition-colors cursor-pointer flex items-center gap-2"
@@ -536,7 +434,7 @@ export default function BinPage() {
                       {exportLabels.zip}
                     </button>
                   )}
-                  {threemfUrl && (
+                  {hasMeshExports && threemfUrl && (
                     <button
                       onClick={() => { handleDownloadThreemf(); setExportOpen(false) }}
                       className="w-full text-left px-3 py-1.5 text-[11px] text-text-secondary hover:bg-glass-hover hover:text-text-primary transition-colors cursor-pointer flex items-center gap-2"
@@ -545,13 +443,31 @@ export default function BinPage() {
                       3MF
                     </button>
                   )}
-                  {insertStlUrl && (
+                  {hasStepExport && (
+                    <button
+                      onClick={() => handleDownloadStep()}
+                      className="w-full text-left px-3 py-1.5 text-[11px] text-text-secondary hover:bg-glass-hover hover:text-text-primary transition-colors cursor-pointer flex items-center gap-2"
+                    >
+                      <Package className="w-3 h-3" />
+                      STEP
+                    </button>
+                  )}
+                  {hasMeshExports && insertStlUrl && (
                     <button
                       onClick={() => { handleDownloadInsert(); setExportOpen(false) }}
                       className="w-full text-left px-3 py-1.5 text-[11px] text-text-secondary hover:bg-glass-hover hover:text-text-primary transition-colors cursor-pointer flex items-center gap-2"
                     >
                       <Package className="w-3 h-3" />
                       Insert STL
+                    </button>
+                  )}
+                  {hasMeshExports && insertStepAvailable && insertStlUrl && (
+                    <button
+                      onClick={() => handleDownloadStep(true)}
+                      className="w-full text-left px-3 py-1.5 text-[11px] text-text-secondary hover:bg-glass-hover hover:text-text-primary transition-colors cursor-pointer flex items-center gap-2"
+                    >
+                      <Package className="w-3 h-3" />
+                      Insert STEP
                     </button>
                   )}
                 </div>
@@ -633,8 +549,8 @@ export default function BinPage() {
                   </div>
                 </div>
               )}
-              {stlUrlWithVersion ? (
-                <BinPreview3D stlUrl={stlUrlWithVersion} splitUrls={splitUrlsWithVersion || undefined} insertUrl={insertUrlWithVersion || undefined} />
+              {stlUrl ? (
+                <BinPreview3D stlUrl={stlUrl} splitUrls={splitUrlsWithVersion || undefined} insertUrl={insertStlUrl || undefined} />
               ) : (
                 <div className="flex flex-col items-center justify-center h-full text-text-muted text-xs gap-2">
                   {generating ? (

@@ -159,6 +159,9 @@ export interface TraceResponse {
 
 export interface GenerateResponse {
   stl_url: string
+  geometry_revision?: string | null
+  step_available?: boolean
+  insert_step_available?: boolean
   stl_urls?: string[]
   threemf_url?: string
   split_count?: number

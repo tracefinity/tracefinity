@@ -7,6 +7,7 @@ on:
 
 jobs:
   e2e:
+    # The Playwright version in the lockfile supports Chromium on Ubuntu 24.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -26,6 +27,10 @@ jobs:
       - name: Install backend
         run: cd backend && python -m venv venv && . venv/bin/activate && pip install -r requirements.txt
 
+      - name: Build CAD worker
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          RUSTUP_TOOLCHAIN=1.98.1 make geometry
       - name: Install frontend
         run: cd frontend && pnpm install --frozen-lockfile
 
@@ -37,7 +42,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: pw-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          key: pw-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
 
       - name: Install Playwright
         timeout-minutes: 5
