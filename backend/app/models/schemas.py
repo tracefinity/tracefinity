@@ -260,6 +260,8 @@ class GenerateRequest(BinDefaults):
 class GenerateResponse(BaseModel):
     stl_url: str
     geometry_revision: str | None = None
+    step_available: bool = False
+    insert_step_available: bool = False
     stl_urls: list[str] = []
     threemf_url: str | None = None
     split_count: int = 1

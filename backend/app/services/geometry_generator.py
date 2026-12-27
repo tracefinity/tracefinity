@@ -11,7 +11,7 @@ from app.config import settings
 from app.services.geometry_inputs import build_job
 
 logger = logging.getLogger(__name__)
-STL_GEOMETRY_VERSION = 11
+STL_GEOMETRY_VERSION = 13
 
 
 class GeometryError(ValueError):
@@ -39,9 +39,13 @@ class GeometryGenerator:
         with TemporaryDirectory(prefix="cad-", dir=output.parent) as directory:
             work = Path(directory)
             try:
-                subprocess.run(
+                job = build_job(polygons, config)
+            except ValueError as exc:
+                raise GeometryError(str(exc)) from exc
+            try:
+                result = subprocess.run(
                     [str(_worker_path()), directory],
-                    input=json.dumps(build_job(polygons, config), allow_nan=False),
+                    input=json.dumps(job, allow_nan=False),
                     text=True, capture_output=True, check=True, timeout=110,
                 )
             except (FileNotFoundError, PermissionError) as exc:
@@ -53,10 +57,15 @@ class GeometryGenerator:
                 raise GeometryError(f"Could not build bin geometry. {exc.stderr.strip()}") from exc
 
             (work / "bin.stl").replace(output)
-            (work / "bin.step").replace(output.with_suffix(".step"))
+            if result.stderr:
+                logger.warning("geometry worker: %s", result.stderr.strip())
+            if (work / "bin.step").is_file():
+                (work / "bin.step").replace(output.with_suffix(".step"))
             if (work / "insert.stl").is_file():
                 for extension in ("stl", "step"):
-                    (work / f"insert.{extension}").replace(output.with_name(f"{output.stem}_insert.{extension}"))
+                    source = work / f"insert.{extension}"
+                    if source.is_file():
+                        source.replace(output.with_name(f"{output.stem}_insert.{extension}"))
 
             part_paths = []
             for i, part in enumerate(sorted(work.glob("part*.stl")), start=1):

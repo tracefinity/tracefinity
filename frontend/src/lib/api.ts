@@ -537,6 +537,10 @@ export function getBinStlUrl(binId: string): string {
   return `${API_URL}/api/files/bins/${binId}/bin.stl`
 }
 
+export function getBinPartUrl(binId: string, part: number): string {
+  return `${API_URL}/api/files/bins/${binId}/parts/${part}.stl`
+}
+
 export function getBinZipUrl(binId: string): string {
   return `${API_URL}/api/files/bins/${binId}/bin_parts.zip`
 }

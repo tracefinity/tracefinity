@@ -10,11 +10,14 @@ meshing the pieces, and 3MF packages the tessellated base and label materials.
 
 Docker builds the worker as part of the image. Source installs can use
 `make geometry`, which builds the release binary with Cargo. The build applies an edge-index
-fix to the locked CAD dependency to keep STEP writing fast on dense outlines. Set
+fix with Git to a private copy of cad-kernel 0.8.0. The versioned patch indexes
+edge uses once instead of scanning every face for every edge. On a kernel upgrade,
+check for native indexing and remove the patch when available. Verify geometry
+and dense-outline timings before upgrading. Set
 `GEOMETRY_WORKER_PATH` to the built executable if installing it elsewhere.
 
 The bin editor passes the revision of its generated preview when downloading
-STL or STEP. An export request for an older revision prompts the user to
+STL, STEP, 3MF, ZIP or individual preview parts. An export request for an older revision prompts the user to
 refresh. Disconnected solids are represented individually within a STEP
 assembly.
 
@@ -28,6 +31,16 @@ use the resulting solid.
 If nearly coincident rotated cutters prevent a Boolean from closing, the
 worker retries at 0.001° angle precision where this moves a cutter corner by
 at most 0.001 mm. The saved layout keeps its original angles.
+
+Chamfered pockets use the points from outline smoothing directly. Further
+corner fitting is reserved for smooth pockets without chamfers. This keeps
+the chamfer width on each axis and avoids extra spline surfaces.
+
+The worker writes STEP through a temporary file. A STEP writer error leaves
+STL available and reports a warning. A later generation retries the missing
+format. Publication saves the previous files under the entity lock before
+replacing them. An interrupted replacement is rolled back on the next locked
+generation or bin download. Direct storage paths lack revision checks.
 
 ## Generation concurrency
 

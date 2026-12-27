@@ -104,7 +104,10 @@ pub fn step(body: &Brep, name: &str, path: &Path) -> Result<(), String> {
         step::write_assembly(&Assembly { products, uses }, name, TOL)
     }
     .map_err(|e| format!("write STEP: {e}"))?;
-    std::fs::write(path, content).map_err(|e| format!("save STEP: {e}"))
+    let staging = path.with_extension("step.tmp");
+    std::fs::write(&staging, content)
+        .and_then(|_| std::fs::rename(staging, path))
+        .map_err(|e| format!("save STEP: {e}"))
 }
 
 pub fn parts(body: &Brep, separate: bool, splits: &[Vec<f64>; 2]) -> Result<Vec<Brep>, String> {

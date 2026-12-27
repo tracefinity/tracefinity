@@ -1,6 +1,7 @@
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
+import { readFile } from 'node:fs/promises'
 
 async function downloadPocket(page: Page, testInfo: TestInfo, name: string, clearance = 1) {
   const exportButton = page.getByRole('button', { name: 'Export', exact: true })
@@ -235,4 +236,30 @@ test('typed outline width scales the saved tool and its STL pocket', async ({ pa
   const measurement = await downloadPocket(page, testInfo, 'resized-tool')
   expect(Math.abs(measurement.dimensions_mm[0] - (span(resized.points, 'y') + 2))).toBeLessThan(1)
   expect(Math.abs(measurement.dimensions_mm[1] - 66)).toBeLessThan(1)
+})
+
+test('STEP download uses the displayed photo-derived preview revision', async ({ page }, testInfo) => {
+  const previews: string[] = []
+  page.on('response', response => {
+    const url = new URL(response.url())
+    if (response.ok() && url.pathname.endsWith('/bin.stl')) {
+      previews.push(url.searchParams.get('revision') ?? '')
+    }
+  })
+  await createScannedBin(page)
+  await expect.poll(() => previews.length).toBeGreaterThan(0)
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const request = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/bin.step'))
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'STEP', exact: true }).click()
+  const response = await request
+  expect(response.ok()).toBeTruthy()
+  const revision = new URL(response.url()).searchParams.get('revision')
+  expect(revision).toBeTruthy()
+  expect(revision).toBe(previews.at(-1))
+  const file = testInfo.outputPath('photo.step')
+  await (await download).saveAs(file)
+  const step = await readFile(file, 'utf8')
+  expect(step).toContain('MANIFOLD_SOLID_BREP')
+  expect(step).toContain('ADVANCED_FACE')
 })

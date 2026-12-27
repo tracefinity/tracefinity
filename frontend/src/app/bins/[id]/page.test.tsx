@@ -24,7 +24,7 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/api', () => ({
   generateBinStl: mocks.generateBinStl,
-  getAvailableKeys: vi.fn().mockResolvedValue({ step_export: true }),
+  getBinPartUrl: vi.fn(),
   getBinStepUrl: (id: string, insert = false) => `/api/files/bins/${id}/${insert ? "insert" : "bin"}.step`,
   getBin: mocks.getBin,
   getBinInsertUrl: (id: string) => `/api/files/bins/${id}/insert.stl`,
@@ -154,6 +154,8 @@ describe('bin page load', () => {
       split_count: 1,
       zip_url: '/bins/bin-1/bin_parts.zip',
       insert_stl_url: '/bins/bin-1/bin_insert.stl',
+      step_available: true,
+      insert_step_available: true,
     })
     // setImmediate stays real: react's act() resolves on it
     vi.useFakeTimers({

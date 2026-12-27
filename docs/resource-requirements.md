@@ -67,7 +67,8 @@ Uploaded photos and masks are rejected before decoding when they exceed 64
 megapixels. Set `MAX_IMAGE_PIXELS` to a positive integer to tune this limit for
 the host's available memory.
 
-STL generation is unlimited by default, preserving the fastest behavior for
+The same concurrency limit covers preview, STL and STEP generation.
+Generation is unlimited by default, preserving the fastest behavior for
 well-provisioned hosts. On memory-constrained or shared hosts, set
 `STL_GENERATION_CONCURRENCY` to a positive integer to cap the number of
 simultaneous generation jobs. Excess requests wait up to 5 seconds for a slot
@@ -76,8 +77,14 @@ and then receive a 503 busy response; for example,
 memory use. The limit is process-wide.
 
 Bin geometry is limited to a 100-cell grid footprint and 25 units per axis. The
-full manifold is generated before bed-size splitting, so printer bed size does
+full CAD solid is generated before bed-size splitting, so printer bed size does
 not reduce peak generation memory.
+
+Allow disk space for both the current exports and the next generation while
+it is being written. STEP size depends on the number of faces and edges in
+the traced outlines. In one sample of 38 populated bins the STEP files used
+95 MiB in total. A contrast insert adds a separate STEP file. On filesystems
+without hard links, rollback copies can require another set of exports.
 
 ### Kubernetes / Helm
 

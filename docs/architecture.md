@@ -36,7 +36,7 @@ tracefinity/
 │   │       ├── tool_namer.py             # optional ToolNamer interface for traced polygons
 │   │       ├── image_processor.py         # paper detection + perspective
 │   │       ├── polygon_scaler.py          # px-to-mm, clearance, smoothing
-│   │       ├── stl_generator_manifold.py  # gridfinity STL + bin splitting
+│   │       ├── geometry_generator.py     # CAD worker and 3MF packaging
 │   │       ├── bin_service.py             # placed-tool sync logic
 │   │       ├── image_service.py           # tool thumbnail generation
 │   │       ├── session_store.py

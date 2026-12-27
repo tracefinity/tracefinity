@@ -86,6 +86,7 @@ from app.services.ai_tracer import AITracer
 from app.services.bin_profiles import bin_interior_inset
 from app.services.bin_service import sync_placed_tools
 from app.services.bin_store import BinStore
+from app.services.export_files import publish, recover
 from app.services.generation_lock import generation_lock
 from app.services.geometry import optimal_rotation_angle as _optimal_rotation_angle
 from app.services.geometry_generator import (
@@ -715,6 +716,8 @@ def _run_generate(
     zip_path = user_path / "outputs" / f"{entity_id}_parts.zip"
     insert_path = user_path / "outputs" / f"{entity_id}_insert.stl"
 
+    recover(output_path.parent, entity_id)
+
     def cached_response() -> GenerateResponse | None:
         try:
             cached_hash = hash_path.read_text()
@@ -725,7 +728,10 @@ def _run_generate(
             return None
         if insert_path.is_file() != insert_path.with_suffix(".step").is_file():
             return None
-        part_paths = sorted(user_path.glob(f"outputs/{entity_id}_part*.stl"))
+        part_paths = sorted(
+            user_path.glob(f"outputs/{entity_id}_part*.stl"),
+            key=lambda p: (len(p.name), p.name),
+        )
         # cache hits rewrite nothing, so refresh mtimes or the retention
         # sweep could purge artefacts a live page was just handed urls for
         for artefact in (output_path, output_path.with_suffix(".step"), hash_path, threemf_path,
@@ -751,6 +757,8 @@ def _run_generate(
             insert_stl_url=insert_stl_url,
             warning=cached_warning,
             geometry_revision=input_hash,
+            step_available=True,
+            insert_step_available=insert_path.is_file(),
         )
 
     cached = cached_response()
@@ -784,7 +792,6 @@ def _run_generate(
                 input_hash,
                 user_id,
                 output_path,
-                hash_path,
                 threemf_path,
                 zip_path,
                 insert_path,
@@ -801,7 +808,6 @@ def _run_generate(
         input_hash,
         user_id,
         output_path,
-        hash_path,
         threemf_path,
         zip_path,
         insert_path,
@@ -817,7 +823,6 @@ def _generate_uncached(
     input_hash: str,
     user_id: str,
     output_path: Path,
-    hash_path: Path,
     threemf_path: Path,
     zip_path: Path,
     insert_path: Path,
@@ -850,16 +855,11 @@ def _generate_uncached(
                     archive.write(insert, insert.name)
 
         store.ensure_open()
-        replacement = {path.name for path in work.iterdir()}
-        previous = [threemf_path, zip_path, insert_path, insert_path.with_suffix(".step"),
-                    *outputs.glob(f"{entity_id}_part*.stl")]
-        for path in previous:
-            if path.name not in replacement:
-                path.unlink(missing_ok=True)
-        hash_path.unlink(missing_ok=True)
-        for path in work.iterdir():
-            path.replace(outputs / path.name)
-        hash_path.write_text(input_hash)
+        step_available = full.with_suffix(".step").is_file()
+        insert_step_available = insert.with_suffix(".step").is_file()
+        if not step_available or (insert.exists() and not insert_step_available):
+            warning = " ".join(filter(None, [warning, "STEP export failed for one or more parts. STL is available."]))
+        publish(work, entity_id, input_hash)
 
     base = f"/storage/{user_id}/outputs"
     return GenerateResponse(
@@ -871,6 +871,8 @@ def _generate_uncached(
         insert_stl_url=f"{base}/{insert_path.name}" if insert_path.exists() else None,
         warning=warning,
         geometry_revision=input_hash,
+        step_available=step_available,
+        insert_step_available=insert_step_available,
     )
 
 
@@ -1509,6 +1511,7 @@ async def update_session(request: Request, session_id: str, req: SessionUpdateRe
 
 def _remove_geometry_outputs(user_path: Path, entity_id: str):
     output = user_path / "outputs"
+    recover(output, entity_id)
     for suffix in (".stl", ".step", ".3mf", ".hash", "_parts.zip", "_insert.stl", "_insert.step"):
         (output / f"{entity_id}{suffix}").unlink(missing_ok=True)
     for part in output.glob(f"{entity_id}_part*.stl"):
@@ -1516,22 +1519,23 @@ def _remove_geometry_outputs(user_path: Path, entity_id: str):
 
 
 @router.delete("/sessions/{session_id}", response_model=StatusResponse)
-async def delete_session(request: Request, session_id: str, user_id: str = Depends(get_user_id)):
+def delete_session(request: Request, session_id: str, user_id: str = Depends(get_user_id)):
     user_sessions, _, _ = get_stores(user_id)
     up = _user_path(user_id)
-    session = user_sessions.delete(session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail="session not found")
+    with generation_lock(up, session_id):
+        session = user_sessions.delete(session_id)
+        if not session:
+            raise HTTPException(status_code=404, detail="session not found")
 
-    for rel in [
-        session.original_image_path,
-        session.corrected_image_path,
-        session.mask_image_path,
-        session.stl_path,
-    ]:
-        _safe_unlink(rel)
+        for rel in [
+            session.original_image_path,
+            session.corrected_image_path,
+            session.mask_image_path,
+            session.stl_path,
+        ]:
+            _safe_unlink(rel)
 
-    _remove_geometry_outputs(up, session_id)
+        _remove_geometry_outputs(up, session_id)
 
     return StatusResponse(status="deleted")
 
@@ -2288,18 +2292,19 @@ async def update_bin(request: Request, bin_id: str, req: BinUpdateRequest, user_
 
 
 @router.delete("/bins/{bin_id}", response_model=StatusResponse)
-async def delete_bin(request: Request, bin_id: str, user_id: str = Depends(get_user_id)):
+def delete_bin(request: Request, bin_id: str, user_id: str = Depends(get_user_id)):
     _, _, user_bins = get_stores(user_id)
     project_store = get_project_store(user_id)
     up = _user_path(user_id)
-    bin_data = user_bins.delete(bin_id)
-    if not bin_data:
-        raise HTTPException(status_code=404, detail="bin not found")
-    remove_bin_from_project(project_store, bin_data.project_id, bin_id)
-    remove_bin_from_all_projects(project_store, bin_id)
+    with generation_lock(up, bin_id):
+        bin_data = user_bins.delete(bin_id)
+        if not bin_data:
+            raise HTTPException(status_code=404, detail="bin not found")
+        remove_bin_from_project(project_store, bin_data.project_id, bin_id)
+        remove_bin_from_all_projects(project_store, bin_id)
 
-    _safe_unlink(bin_data.stl_path)
-    _remove_geometry_outputs(up, bin_id)
+        _safe_unlink(bin_data.stl_path)
+        _remove_geometry_outputs(up, bin_id)
 
     return StatusResponse(status="deleted")
 
@@ -2405,6 +2410,7 @@ def _download_saved_bin_step(bin_id: str, user_id: str, *, insert: bool = False,
     up = _user_path(user_id)
     with generation_lock(up, bin_id):
         bins.ensure_open()
+        recover(up / "outputs", bin_id)
         bin_data = bins.get(bin_id)
         if bin_data is None:
             raise HTTPException(status_code=404, detail="bin not found")
@@ -2459,6 +2465,7 @@ def download_bin_stl(request: Request, bin_id: str, revision: str | None = None,
     _, _, bins = get_stores(user_id)
     up = _user_path(user_id)
     with generation_lock(up, bin_id):
+        recover(up / "outputs", bin_id)
         bin_data = bins.get(bin_id)
         if not bin_data or not bin_data.stl_path:
             raise HTTPException(status_code=404, detail="stl not found")
@@ -2467,38 +2474,33 @@ def download_bin_stl(request: Request, bin_id: str, revision: str | None = None,
         return _geometry_file(Path(_abs(bin_data.stl_path)), f"{_bin_stem(bin_data)}.stl", "application/sla")
 
 
-@router.get("/files/bins/{bin_id}/bin_parts.zip")
-async def download_bin_zip(request: Request, bin_id: str, user_id: str = Depends(get_user_id)):
-    _, _, user_bins = get_stores(user_id)
+def _bin_artifact(user_id: str, bin_id: str, revision: str | None, suffix: str, name: str, media: str):
+    _, _, bins = get_stores(user_id)
     up = _user_path(user_id)
-    bin_data = user_bins.get(bin_id)
-    zip_path = up / "outputs" / f"{bin_id}_parts.zip"
-    if not zip_path.exists():
-        if bin_data and bin_data.stl_path:
-            raise HTTPException(status_code=404, detail="zip expired; regenerate the bin")
-        raise HTTPException(status_code=404, detail="zip not found")
-    fname = f"{_bin_stem(bin_data)}-parts.zip" if bin_data else f"{bin_id[:8]}-parts.zip"
-    return FileResponse(
-        str(zip_path),
-        media_type="application/zip",
-        filename=fname,
-    )
+    with generation_lock(up, bin_id):
+        data = bins.get(bin_id)
+        if not data or not data.stl_path:
+            raise HTTPException(status_code=404, detail="Bin export not found.")
+        recover(up / "outputs", bin_id)
+        if revision is not None:
+            _require_geometry_revision(up, bin_id, revision)
+        return _geometry_file(up / "outputs" / f"{bin_id}{suffix}", _bin_stem(data) + name, media)
+
+
+@router.get("/files/bins/{bin_id}/bin_parts.zip")
+def download_bin_zip(bin_id: str, revision: str | None = None, user_id: str = Depends(get_user_id)):
+    return _bin_artifact(user_id, bin_id, revision, "_parts.zip", "-parts.zip", "application/zip")
 
 
 @router.get("/files/bins/{bin_id}/bin.3mf")
-async def download_bin_threemf(request: Request, bin_id: str, user_id: str = Depends(get_user_id)):
-    _, _, user_bins = get_stores(user_id)
-    bin_data = user_bins.get(bin_id)
-    if not bin_data or not bin_data.stl_path:
-        raise HTTPException(status_code=404, detail="3mf not found")
-    threemf_path = Path(_abs(bin_data.stl_path)).with_suffix(".3mf")
-    if not threemf_path.exists():
-        raise HTTPException(status_code=404, detail="3mf expired; regenerate the bin")
-    return FileResponse(
-        str(threemf_path),
-        media_type="application/vnd.ms-package.3dmanufacturing-3dmodel+xml",
-        filename=f"{_bin_stem(bin_data)}.3mf",
-    )
+def download_bin_threemf(bin_id: str, revision: str | None = None, user_id: str = Depends(get_user_id)):
+    return _bin_artifact(user_id, bin_id, revision, ".3mf", ".3mf", "application/vnd.ms-package.3dmanufacturing-3dmodel+xml")
+
+
+@router.get("/files/bins/{bin_id}/parts/{part}.stl")
+def download_bin_part(bin_id: str, part: int, revision: str, user_id: str = Depends(get_user_id)):
+    suffix = f"_part{part}.stl"
+    return _bin_artifact(user_id, bin_id, revision, suffix, suffix, "application/sla")
 
 
 @router.get("/files/bins/{bin_id}/bin_insert.stl")
@@ -2506,6 +2508,7 @@ def download_bin_insert(request: Request, bin_id: str, revision: str | None = No
     _, _, user_bins = get_stores(user_id)
     up = _user_path(user_id)
     with generation_lock(up, bin_id):
+        recover(up / "outputs", bin_id)
         bin_data = user_bins.get(bin_id)
         if revision is not None:
             _require_geometry_revision(up, bin_id, revision)

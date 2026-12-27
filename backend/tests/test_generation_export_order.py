@@ -126,3 +126,84 @@ def test_unrelated_exports_can_generate_concurrently(tmp_path, other_user, other
     with ThreadPoolExecutor(1) as pool:
         with generation_lock(tmp_path / "default", "same-bin"):
             assert pool.submit(run).result(timeout=2) == "acquired"
+
+
+@pytest.mark.parametrize("failure", [OSError, KeyboardInterrupt])
+def test_failed_publication_restores_whole_previous_generation(tmp_path, monkeypatch, failure):
+    from pathlib import Path
+
+    from app.services.export_files import publish, recover
+
+    work = tmp_path / "work"
+    work.mkdir()
+    old = {"a.stl": "stl", "a.step": "step", "a.hash": "revision", "a_parts.zip": "zip"}
+    for name, content in old.items():
+        (tmp_path / name).write_text(content)
+    for name in ("a.stl", "a.step", "a.3mf"):
+        (work / name).write_text("new")
+    replace = Path.replace
+
+    def fail_at_commit(path, dest):
+        if path == work / "a.hash":
+            raise failure("simulated failure")
+        return replace(path, dest)
+
+    monkeypatch.setattr(Path, "replace", fail_at_commit)
+    with pytest.raises(failure, match="simulated failure"):
+        publish(work, "a", "new revision")
+    if failure is KeyboardInterrupt:
+        recover(tmp_path, "a")
+    assert {p.name: p.read_text() for p in tmp_path.iterdir() if p.is_file()} == old
+
+
+def test_all_split_exports_follow_preview_revision(tmp_path, monkeypatch):
+    from app.models.schemas import TextLabel
+
+    monkeypatch.setattr(routes.settings, "storage_path", tmp_path)
+    monkeypatch.setattr(routes, "_store_cache", {})
+    ensure_user_dirs(tmp_path / "default")
+    _, _, bins = routes.get_stores("default")
+    points = [Point(x=x, y=y) for x, y in [(12, 12), (32, 12), (32, 32), (12, 32)]]
+    bins.set("split", BinModel(id="split", bin_config=BinConfig(grid_x=5, grid_y=2, bed_size=100),
+                               placed_tools=[PlacedTool(id="t", tool_id="t", name="T", points=points)],
+                               text_labels=[TextLabel(id="l", text="I", x=60, y=35)]))
+    with TestClient(app) as client:
+        response = client.post("/api/bins/split/generate")
+        assert response.status_code == 200
+        revision = response.json()["geometry_revision"]
+        for filename in ("parts/1.stl", "bin_parts.zip", "bin.3mf"):
+            url = f"/api/files/bins/split/{filename}"
+            assert client.get(url, params={"revision": "stale"}).status_code == 409
+            assert client.get(url, params={"revision": revision}).status_code == 200
+
+
+def test_step_failure_never_serves_a_previous_solid(tmp_path, monkeypatch):
+    monkeypatch.setattr(routes.settings, "storage_path", tmp_path)
+    monkeypatch.setattr(routes, "_store_cache", {})
+    ensure_user_dirs(tmp_path / "default")
+    _, _, bins = routes.get_stores("default")
+    points = [Point(x=x, y=y) for x, y in [(12, 12), (32, 12), (32, 32), (12, 32)]]
+    data = BinModel(id="retry", placed_tools=[PlacedTool(id="t", tool_id="t", name="T", points=points)])
+    bins.set("retry", data)
+    generate = routes.stl_generator.generate_bin
+
+    def mesh_only(polygons, request, output, materials):
+        from pathlib import Path
+
+        parts = generate(polygons, request, output, materials)
+        Path(output).with_suffix(".step").unlink()
+        return parts
+
+    with TestClient(app) as client:
+        url = "/api/bins/retry/generate"
+        assert client.post(url).json()["step_available"]
+        data.bin_config.grid_x = 3
+        bins.set("retry", data)
+        with monkeypatch.context() as patch:
+            patch.setattr(routes.stl_generator, "generate_bin", mesh_only)
+            response = client.post(url).json()
+        assert not response["step_available"] and "STEP" in response["warning"]
+        params = {"revision": response["geometry_revision"]}
+        assert client.get("/api/files/bins/retry/bin.stl", params=params).status_code == 200
+        assert client.get("/api/files/bins/retry/bin.step", params=params).status_code == 404
+        assert client.post(url).json()["step_available"]

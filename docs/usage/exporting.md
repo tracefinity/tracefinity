@@ -20,6 +20,9 @@ Internally uses trimesh for the 3MF scene assembly. The bin and text meshes are 
 
 ### STEP
 
+If STEP writing fails, the preview and STL remain available. Reopen the bin
+to retry generation. A stale preview requires a refresh before downloading.
+
 Choose **STEP** to open the full bin as editable solids in a CAD app. The
 file uses the same geometry as the generated preview and STL, including
 tool pockets, walls, stacking lip, base, and labels.

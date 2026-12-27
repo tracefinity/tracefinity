@@ -22,19 +22,8 @@ def build():
     # dependency before applying the patch so other builds keep their sources.
     patched = staging / "cad-kernel"
     shutil.copytree(source, patched, dirs_exist_ok=True)
-    writer = patched / "src/step.rs"
-    original = writer.read_text()
-    anchor = "    let edges: Vec<Option<usize>> = b.edges.iter().enumerate()"
-    start = original.index("        let uses: Vec<(usize,&super::topo::Coedge)> = b.faces.iter().enumerate()")
-    end = original.index("        let seam =", start)
-    assert original.count(anchor) == 1
-    updated = original[:start] + """        let uses = &edge_uses[ei];
-        let pcurves: Vec<String> = uses.iter().map(|&(fi,li,ci)| {
-            let coedge = &b.faces[fi].loops[li][ci];
-            format!("#{}",pcurve(o,b,fi,coedge,surfaces[fi],context2,tol,nets[fi].as_ref()))
-        }).collect();
-""" + original[end:]
-    writer.write_text(updated.replace(anchor, "    let edge_uses = b.uses();\n" + anchor))
+    patch = ROOT / f"cad-kernel-{kernel['version']}-step.patch"
+    subprocess.run(["git", "apply", "--no-index", str(patch)], cwd=patched, check=True)
 
     manifest = (ROOT / "Cargo.toml").read_text()
     (staging / "Cargo.toml").write_text(manifest + '\n[patch.crates-io]\ncad-kernel = { path = "cad-kernel" }\n')

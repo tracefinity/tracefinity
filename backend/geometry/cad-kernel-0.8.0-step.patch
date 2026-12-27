@@ -1,0 +1,21 @@
+--- a/src/step.rs
++++ b/src/step.rs
+@@ -673,4 +673,5 @@
+     }).collect::<Result<_,_>>()?;
+     let context2 = o.add("( GEOMETRIC_REPRESENTATION_CONTEXT(2) PARAMETRIC_REPRESENTATION_CONTEXT() REPRESENTATION_CONTEXT('2D SPACE','') )".into());
++    let edge_uses = b.uses();
+     let edges: Vec<Option<usize>> = b.edges.iter().enumerate().map(|(ei,e)| -> Result<Option<usize>,String> {
+         let EdgeCurve::Curve(c) = &e.curve else { return Ok(None) };
+@@ -710,7 +711,9 @@
+         };
+         // the edge's curve in each face that uses it: a seam's two in one face, or one in each
+-        let uses: Vec<(usize,&super::topo::Coedge)> = b.faces.iter().enumerate()
+-            .flat_map(|(fi,f)| f.loops.iter().flatten().filter(|c| c.edge as usize == ei).map(move |c| (fi,c))).collect();
+-        let pcurves: Vec<String> = uses.iter().map(|&(fi,u)| format!("#{}",pcurve(o,b,fi,u,surfaces[fi],context2,tol,nets[fi].as_ref()))).collect();
++        let uses = &edge_uses[ei];
++        let pcurves: Vec<String> = uses.iter().map(|&(fi,li,ci)| {
++            let coedge = &b.faces[fi].loops[li][ci];
++            format!("#{}",pcurve(o,b,fi,coedge,surfaces[fi],context2,tol,nets[fi].as_ref()))
++        }).collect();
+         let seam = uses.len() == 2 && uses[0].0 == uses[1].0;
+         let geometry = o.add(format!("{}('',#{curve},({}),.PCURVE_S1.)",if seam { "SEAM_CURVE" } else { "SURFACE_CURVE" },pcurves.join(",")));

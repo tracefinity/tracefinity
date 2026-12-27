@@ -80,7 +80,37 @@ def _label_profiles(text, font_size):
     return shapes
 
 
-def _labels(config, tool_floors, x0, y0, wall):
+def _label_floor(at, tool_floors, fingers, wall, blank_floor):
+    floor = min((z for polygon, z in tool_floors if polygon.covers(at)),
+                default=wall if blank_floor is None else blank_floor)
+    for finger in fingers:
+        cx, cy = finger["at"]
+        dx, dy = at.x - cx, at.y - cy
+        if finger["shape"] in ("circle", "cylinder"):
+            distance = math.hypot(dx, dy)
+            if distance > finger["radius"]:
+                continue
+            if finger["shape"] == "circle":
+                radius = finger["radius"]
+                center = max(wall, finger["floor"] + radius)
+                if center - math.sqrt(radius**2 - distance**2) < floor:
+                    raise ValueError("Move the label off the curved finger relief onto a flat surface.")
+                continue
+        else:
+            angle = math.radians(finger["angle"])
+            x = abs(dx * math.cos(angle) + dy * math.sin(angle))
+            y = abs(dy * math.cos(angle) - dx * math.sin(angle))
+            w, h = finger["size"]
+            if x > w / 2 or y > h / 2:
+                continue
+            if (finger["shape"] == "filleted_rectangle" and x > w / 2 - finger["round"]
+                    and finger["floor"] < floor):
+                raise ValueError("Move the label onto the flat part of the finger relief.")
+        floor = min(floor, finger["floor"])
+    return floor
+
+
+def _labels(config, tool_floors, fingers, x0, y0, wall, blank_floor):
     recessed = []
     embossed = []
     for label in config.text_labels:
@@ -88,7 +118,7 @@ def _labels(config, tool_floors, x0, y0, wall):
             continue
         x, y = label.x-x0, y0-label.y
         at = Point(x, y)
-        floor = min((z for polygon, z in tool_floors if polygon.covers(at)), default=wall)
+        floor = _label_floor(at, tool_floors, fingers, wall, blank_floor)
         for shape in _label_profiles(label.text, label.font_size):
             shape = affinity.translate(affinity.rotate(shape, -label.rotation, origin=(0, 0)), x, y)
             if label.emboss:
@@ -182,7 +212,9 @@ def build_job(polygons: list[ScaledPolygon], config: GenerateRequest):
             shapes = _polygons(shape if shape.is_valid else shape.buffer(0))
             for shape in shapes:
                 floor = wall-depth
-                fit = min(0.05, config.cutout_clearance/10) if placement.smoothed else 0
+                # The scaler already smoothed the outline. Fitting each corner again
+                # turns every chamfer strip into a costly spline surface.
+                fit = min(0.05, config.cutout_clearance/10) if placement.smoothed and not chamfer else 0
                 pocket_specs.append((shape, floor, fit, chamfer))
                 if config.insert_enabled:
                     clearance = max(config.insert_clearance, fit)
@@ -216,11 +248,12 @@ def build_job(polygons: list[ScaledPolygon], config: GenerateRequest):
     insert_shapes = _relieve_corner_contacts(insert_shapes, -POCKET_CONTACT_RELIEF_MM)
     inserts = [_extrusion(piece, 0, config.insert_height)
                for shape in insert_shapes for piece in _polygons(shape)]
-    recessed, embossed = _labels(config, tool_floors, x0, y0, wall)
+    blank_floor = None if polygons else wall-default_depth
+    recessed, embossed = _labels(config, tool_floors, fingers, x0, y0, wall, blank_floor)
     return {
         "size": [2*x0-0.5, 2*y0-0.5], "wall_top": wall, "lip": config.stacking_lip,
         "rim": config.rim_units*grid.GF_HEIGHT_UNIT, "wall": config.wall_thickness,
-        "allow_wall_cutouts": config.allow_wall_cutouts, "blank_floor": None if polygons else wall-default_depth,
+        "allow_wall_cutouts": config.allow_wall_cutouts, "blank_floor": blank_floor,
         "feet": list(_feet(config)), "magnet": [config.magnet_diameter/2, config.magnet_depth],
         "trim": trim, "bridges": bridges, "pockets": pockets, "fingers": fingers,
         "recessed": recessed, "embossed": embossed, "inserts": inserts,

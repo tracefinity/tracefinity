@@ -235,3 +235,38 @@ def test_trace_session_step_uses_generation_request(tmp_path, monkeypatch):
         response = client.post(f"/api/sessions/test-session/export/step?insert={str(insert).lower()}", json=request)
         assert response.status_code == 200
         assert response.content == original == missing.read_bytes()
+
+
+@pytest.mark.parametrize("cavity", ["blank", "cylinder", "rectangle"])
+@pytest.mark.parametrize("emboss", [False, True])
+def test_label_contacts_actual_pocket_floor(tmp_path, cavity, emboss):
+    tools = [] if cavity == "blank" else [ScaledPolygon(
+        "tool", [(11, 32), (36, 32), (36, 52), (11, 52)], "Tool",
+        [ScaledFingerHole("hole", 42, 42, 10, cavity, 20, 20, rotation=30, depth_override=14)],
+    )]
+    config = GenerateRequest(grid_x=2, grid_y=2, height_units=4, magnets=False,
+                             cutout_depth=14 if not tools else 8)
+    original, _ = render(tools, config, tmp_path / "original.stl")
+    config.text_labels = [TextLabel(id="label", text="I", x=42, y=42, emboss=emboss)]
+    mesh, _ = render(tools, config, tmp_path / "labelled.stl")
+    solid, = import_step(tmp_path / "labelled.step").solids()
+    assert solid.is_valid and len(mesh.split()) == 1
+    assert solid.volume == pytest.approx(mesh.volume, rel=.002)
+    assert (mesh.volume - original.volume) * (1 if emboss else -1) > .1
+    assert any(abs(z - (14.5 if emboss else 13.5)) < .001 for z in mesh.vertices[:, 2])
+
+
+def test_step_write_failure_keeps_printable_mesh(tmp_path):
+    import json
+    import subprocess
+
+    import trimesh
+
+    from app.services.geometry_generator import _worker_path
+    from app.services.geometry_inputs import build_job
+
+    (tmp_path / "bin.step").mkdir()
+    result = subprocess.run([str(_worker_path()), str(tmp_path)], check=True, text=True,
+                            input=json.dumps(build_job([], GenerateRequest())), capture_output=True)
+    assert "STEP unavailable" in result.stderr
+    assert trimesh.load_mesh(tmp_path / "bin.stl").is_volume

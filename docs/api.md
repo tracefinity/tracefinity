@@ -140,6 +140,12 @@ Response fields:
 - `GET /api/files/{session_id}/bin.3mf` - session 3MF
 - `GET /api/files/{session_id}/bin_parts.zip` - session ZIP, written when the bin is split or has a contrast insert: the parts, or else the whole bin, plus the insert STL
 - `GET /api/files/bins/{bin_id}/bin.stl` - bin STL
+Bin generation returns `geometry_revision`, `step_available` and
+`insert_step_available`. Send `?revision=<geometry_revision>` on bin downloads
+to reject outdated previews with HTTP 409. Missing exports return 404.
+Inspect `warning` when a requested output is unavailable.
+
+- `GET /api/files/bins/{bin_id}/parts/{part}.stl` - one-based preview part, revision required
 - `GET /api/files/bins/{bin_id}/bin.step` - download the bin's editable CAD solid
 - `GET /api/files/bins/{bin_id}/bin_insert.step` - generate and download the configured contrast insert as STEP
 - `GET /api/files/bins/{bin_id}/bin.3mf` - bin 3MF

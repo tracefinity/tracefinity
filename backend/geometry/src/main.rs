@@ -18,6 +18,15 @@ impl From<String> for BuildError {
     }
 }
 
+// A writer failure must not discard a printable mesh. Publish only complete files.
+fn optional_step(write: impl FnOnce() -> Result<(), String> + std::panic::UnwindSafe) {
+    match std::panic::catch_unwind(write) {
+        Ok(Ok(())) => (),
+        Ok(Err(error)) => eprintln!("STEP unavailable: {error}"),
+        Err(_) => eprintln!("STEP writer panicked"),
+    }
+}
+
 fn build(request: &input::Job, directory: &Path) -> Result<(), BuildError> {
     let model = bin::generate(request).map_err(BuildError::Geometry)?;
     model
@@ -25,8 +34,11 @@ fn build(request: &input::Job, directory: &Path) -> Result<(), BuildError> {
         .check(profile::TOL)
         .map_err(|e| BuildError::Geometry(format!("bin topology: {e}")))?;
     std::thread::scope(|scope| {
-        let step = scope
-            .spawn(|| output::step(&model.full, "Tracefinity bin", &directory.join("bin.step")));
+        let step = scope.spawn(|| {
+            optional_step(|| {
+                output::step(&model.full, "Tracefinity bin", &directory.join("bin.step"))
+            })
+        });
         output::stl(&model.full, &directory.join("bin.stl")).map_err(|error| {
             if error.starts_with(output::TESSELLATION_ERROR) {
                 BuildError::BinMesh(error)
@@ -46,14 +58,15 @@ fn build(request: &input::Job, directory: &Path) -> Result<(), BuildError> {
         }
         if !model.insert.faces.is_empty() {
             output::stl(&model.insert, &directory.join("insert.stl"))?;
-            output::step(
-                &model.insert,
-                "Contrast insert",
-                &directory.join("insert.step"),
-            )?;
+            optional_step(|| {
+                output::step(
+                    &model.insert,
+                    "Contrast insert",
+                    &directory.join("insert.step"),
+                )
+            });
         }
-        step.join()
-            .map_err(|_| "STEP writer panicked".to_string())??;
+        let _ = step.join();
         Ok(())
     })
 }
